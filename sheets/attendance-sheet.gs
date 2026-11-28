@@ -19,7 +19,7 @@
  * 알림 (메일·휴대폰 푸시, 둘 다 무료):
  *   1) 새가족 등록 → 회계팀에 헌금봉투 준비 부탁   스크립트 속성 NEWCOMER_EMAILS / NEWCOMER_PUSH
  *   2) 주일 15:30 무렵 출석 미제출 목장 → 그 목장 목자에게만   '알림 채널' 탭(1~15번 채널, B열에 목장 이름)
- *   3) 주일 17:30 무렵 목자 체크 ↔ 새가족팀 체크가 다른 목장 → 그 목장 목자 채널 + 새가족팀 채널
+ *   3) 주일 15:30 무렵, 17:30 무렵 한 번 더: 목자 체크 ↔ 새가족팀 체크가 다른 목장 → 그 목장 목자 채널 + 새가족팀 채널
  *      전체 요약(어느 목장이 안 냈는지)은 관리자에게   스크립트 속성 REMIND_EMAILS / REMIND_PUSH
  *   _EMAILS 는 메일 주소(쉼표로 여러 명), _PUSH 는 ntfy 앱의 비밀 채널 이름이에요. 비워 두면 그 방법은 안 보내요.
  * 출결버스 가져오기: '출결버스 가져오기' 탭에 출결버스 월별 출결조회 표를 붙여 넣고 메뉴를 누르면
@@ -37,7 +37,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('출석')
     .addItem('지금 업데이트', 'updateAttendanceSheet')
     .addItem('1시간마다 자동 업데이트 켜기', 'turnOnHourlyUpdate')
-    .addItem('주일 알림 켜기 (15:30 미제출 · 17:30 불일치)', 'turnOnSundayReminder')
+    .addItem('주일 알림 켜기 (15:30 미제출·불일치, 17:30 불일치 한 번 더)', 'turnOnSundayReminder')
     .addSeparator()
     .addItem('교인 명단 가져오기 (전체인원 탭 → 앱)', 'importRoster')
     .addItem('출결버스 출석 가져오기 (출결버스 가져오기 탭 → 앱)', 'importCheckbus')
@@ -681,6 +681,8 @@ function remindUnsubmitted() {
   var p = props_(), auth = auth_(p);
   var groups = listDocs_(p, auth, 'groups'), records = listDocs_(p, auth, 'attendance');
   var byName = mokjaTopicByName_(mokjaTopics_(false));
+  // 불일치는 15:30에 한 번, 17:30(remindMismatch)에 한 번 더 확인해요. 실패해도 미제출 알림은 보내요
+  try { alertMismatch_(p, auth, groups, records, today, byName); } catch (e) { console.error('불일치 알림 실패: ' + e); }
   var miss = unsubmittedGroups(groups, records, today);
   if (!miss.length) return 'all-done';
   // ① 안 낸 목장마다, '알림 채널' 탭에서 그 목장 이름이 적힌 번호의 채널로만 보내요
@@ -699,7 +701,7 @@ function remindUnsubmitted() {
     '출석체크 후 제출버튼까지 눌러주세요!\n\n아직 안 낸 목장: ' + names.join(', ') + '\n' + APP_CHECK_URL);
   return 'sent ' + miss.length;
 }
-/* 3) 주일 17:30 무렵: 목자 체크 ↔ 새가족팀 체크 불일치 (앱 '대조'와 같은 계산: report 파일의 reconcile)
+/* 3) 주일 15:30 무렵(미제출 알림과 함께) + 17:30 무렵 한 번 더: 목자 체크 ↔ 새가족팀 체크 불일치 (앱 '대조'와 같은 계산: report 파일의 reconcile)
  *   새가족팀이 그날 한 명이라도 체크했을 때만 따져요. 양쪽(목자 쪽 누락·새가족팀 쪽 누락) 모두 알려요.
  *   - 불일치가 있는 목장마다 → 그 목장 번호 채널: "000목장 (이름) 출석체크 확인 후 다시 반영해주세요."
  *   - 새가족팀 채널 → 같은 문장을 목장마다 한 줄씩
@@ -746,7 +748,7 @@ function turnOnSundayReminder() {
     .inTimezone('Asia/Seoul').create();
   ScriptApp.newTrigger('remindMismatch').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(17).nearMinute(30)
     .inTimezone('Asia/Seoul').create();
-  try { SpreadsheetApp.getActive().toast('매주 일요일 15:30 무렵 미제출 알림, 17:30 무렵 불일치 알림이 켜졌어요.', '출석'); } catch (e) {}
+  try { SpreadsheetApp.getActive().toast('매주 일요일 15:30 무렵 미제출·불일치 알림, 17:30 무렵 불일치 알림(한 번 더)이 켜졌어요.', '출석'); } catch (e) {}
 }
 // 설정한 곳으로 시험 알림을 하나씩 보내 봐요 (개인정보 없음)
 function testAlerts() {
@@ -824,7 +826,7 @@ function writeMokjaSheet_(topics, groups, year) {
   }
   var missing = yearGroups.filter(function (g) { return !used[normName_(g.name)]; }).map(function (g) { return g.name; });
   sh.clear();
-  sh.getRange(1, 1, 1, 5).setValues([['B열에 목장 이름을 적으면, 그 목장이 주일 15:30까지 출석을 안 냈거나(15:30) 새가족팀 체크와 다를 때(17:30) 그 번호 채널로만 알림이 가요. 목자에게는 자기 번호의 구독 링크(E열)를 보내 주세요.', '', '', '', '']]);
+  sh.getRange(1, 1, 1, 5).setValues([['B열에 목장 이름을 적으면, 그 목장이 주일 15:30까지 출석을 안 냈거나(15:30) 새가족팀 체크와 다를 때(15:30, 17:30 한 번 더) 그 번호 채널로만 알림이 가요. 목자에게는 자기 번호의 구독 링크(E열)를 보내 주세요.', '', '', '', '']]);
   sh.getRange(2, 1, 1, 5).setValues([['번호', '목장 이름 (직접 적기)', '앱 연결 확인', 'ntfy 채널 이름', '구독 링크 (목자에게 보내기)']]).setFontWeight('bold').setBackground('#e8f0fe');
   sh.getRange(3, 1, MOKJA_COUNT, 5).setValues(rows);
   var nf = nfTopic_(false);
