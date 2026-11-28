@@ -232,12 +232,14 @@ test('미제출 알림: 모두 냈거나 일요일이 아니면 보내지 않는
   expect(c.mails.length).toBe(0);
 });
 
-test('미제출 알림 켜기: 매주 일요일 15시 30분 무렵(한국 시간) 예약, 여러 번 눌러도 하나', () => {
+test('주일 알림 켜기: 일요일 15:30 미제출, 17:30 불일치 (한국 시간) 예약, 여러 번 눌러도 하나씩', () => {
   const c = ctxFor({});
   c.turnOnSundayReminder(); c.turnOnSundayReminder();
-  expect(c.triggers.length).toBe(1);
+  expect(c.triggers.length).toBe(2);
   expect(c.triggers[0].fn).toBe('remindUnsubmitted');
   expect(c.triggers[0].spec).toEqual([['timeBased'], ['onWeekDay', 'SUNDAY'], ['atHour', 15], ['nearMinute', 30], ['inTimezone', 'Asia/Seoul']]);
+  expect(c.triggers[1].fn).toBe('remindMismatch');
+  expect(c.triggers[1].spec).toEqual([['timeBased'], ['onWeekDay', 'SUNDAY'], ['atHour', 17], ['nearMinute', 30], ['inTimezone', 'Asia/Seoul']]);
 });
 
 /* ---------- 출결버스 출석 가져오기 ---------- */
@@ -483,33 +485,44 @@ function mmCtx(checked) {
   return c;
 }
 
-test('불일치 알림: 목자 쪽 누락은 그 목장 번호 채널로 이름과 함께, 전체 요약(양쪽)은 새가족팀 채널로. 모두 제출이어도 보낸다', () => {
+test('불일치 알림(17:30): 다른 목장의 목자 채널과 새가족팀 채널로 "000목장 (이름) 출석체크 확인 후 다시 반영해주세요." (양쪽 누락 모두)', () => {
   const c = mmCtx({ a: { name: '가하늘' }, c: { name: '다은혜' }, d: { name: '라목원' } });
   const topics = JSON.parse(c.props.MOKJA_TOPICS), nf = c.props.NF_TOPIC;
-  expect(c.remindUnsubmitted()).toBe('all-done');                             // 미제출은 없음
+  expect(c.remindMismatch()).toBe('mismatch 2');
   expect(c.pushes.map(p => p.topic)).toEqual([topics[0], nf]);                // 가목장 채널 + 새가족팀 (라목장·관리자 채널엔 안 감)
-  expect(c.pushes[0].title).toBe('[청년부] 가목장 출석 확인 부탁');
-  expect(c.pushes[0].message).toContain('결석으로 낸 사람이 있어요: 다은혜');
-  expect(c.pushes[0].message).not.toContain('나목원');                         // 새가족팀 쪽 누락은 목자에게 안 보냄
-  expect(c.pushes[1].title).toBe('[청년부] 출석 대조 불일치 2명');
-  expect(c.pushes[1].message).toContain('목자 쪽 누락 1명: 다은혜(가목장)');
-  expect(c.pushes[1].message).toContain('새가족팀 쪽 누락 1명: 나목원(가목장)');
+  expect(c.pushes[0].title).toBe('[청년부] 출석체크 확인 요청');
+  expect(c.pushes[0].message.split('\n')[0]).toBe('가목장 (다은혜, 나목원) 출석체크 확인 후 다시 반영해주세요.');
+  expect(c.pushes[1].message.split('\n')[0]).toBe('가목장 (다은혜, 나목원) 출석체크 확인 후 다시 반영해주세요.');
   expect(c.pushes.map(p => p.message).join(' ')).not.toMatch(/010-|주소/);      // 연락처는 알림에 없음
 });
 
-test('불일치 알림: 새가족팀 쪽 누락만 있으면 목자 채널엔 안 가고 새가족팀 채널로만', () => {
-  const c = mmCtx({ a: { name: '가하늘' }, d: { name: '라목원' } });
-  expect(c.remindUnsubmitted()).toBe('all-done');
-  expect(c.pushes.map(p => p.topic)).toEqual([c.props.NF_TOPIC]);
-  expect(c.pushes[0].message).toContain('새가족팀 쪽 누락 1명: 나목원(가목장)');
-  expect(c.pushes[0].message).not.toContain('목자 쪽 누락');
+test('불일치 알림: 목장 이름이 "목장"으로 안 끝나면 붙여 주고(정주은 → 정주은목장), 목장마다 한 줄씩 새가족팀에', () => {
+  const G = [{ ...MG2[0], name: '정주은' }, { ...MG2[1], name: '기상준', members: [{ name: '라목원', mid: 'd' }] }];
+  const recs = [REC2[0], { ...REC2[1], present: [], absent: ['라목원'] }];
+  const c = ctxFor({ groups: G, records: recs, now: '2026-11-22', props: {},
+    collections: { members: MM, welcome: [{ id: '2026-11-22', date: '2026-11-22', checked: { a: { name: '가하늘' }, b: { name: '나목원' }, d: { name: '라목원' } } }] } });
+  c.setupMokjaAlerts(); c.pushes.length = 0;
+  expect(c.remindMismatch()).toBe('mismatch 1');
+  expect(c.pushes[0].message.split('\n')[0]).toBe('기상준목장 (라목원) 출석체크 확인 후 다시 반영해주세요.');
+  const c2 = mmCtx({ a: { name: '가하늘' }, c: { name: '다은혜' } });
+  c2.SpreadsheetApp.getActive();
+  expect(c2.remindMismatch()).toBe('mismatch 3');                                // 가목장 2 + 라목장 1(새가족팀 쪽 누락)
+  const nfMsg = c2.pushes.find(p => p.topic === c2.props.NF_TOPIC).message.split('\n');
+  expect(nfMsg.slice(0, 2)).toEqual(['가목장 (다은혜, 나목원) 출석체크 확인 후 다시 반영해주세요.', '라목장 (라목원) 출석체크 확인 후 다시 반영해주세요.']);
 });
 
-test('불일치 알림: 새가족팀이 그날 아무도 체크 안 했거나 양쪽이 같으면 보내지 않는다', () => {
+test('불일치 알림: 15:30 미제출 알림에는 섞이지 않는다', () => {
+  const c = mmCtx({ a: { name: '가하늘' }, c: { name: '다은혜' }, d: { name: '라목원' } });
+  expect(c.remindUnsubmitted()).toBe('all-done');
+  expect(c.pushes.length).toBe(0);
+});
+
+test('불일치 알림: 새가족팀이 그날 아무도 체크 안 했거나 양쪽이 같거나 일요일이 아니면 보내지 않는다', () => {
   let c = mmCtx(null);
-  expect(c.remindUnsubmitted()).toBe('all-done');
-  expect(c.pushes.length).toBe(0);
+  expect(c.remindMismatch()).toBe('no-checks');
   c = mmCtx({ a: { name: '가하늘' }, b: { name: '나목원' }, d: { name: '라목원' } });
-  expect(c.remindUnsubmitted()).toBe('all-done');
+  expect(c.remindMismatch()).toBe('match');
   expect(c.pushes.length).toBe(0);
+  c = ctxFor({ now: '2026-11-23' });
+  expect(c.remindMismatch()).toBe('not-sunday');
 });
