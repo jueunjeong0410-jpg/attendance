@@ -558,6 +558,45 @@ test('대시보드 큰 숫자는 공식 출석(목자 체크 + 새가족팀 체�
   await expect(page.locator('#tRate')).toContainText('목자 체크 3 · 새가족팀 체크 4');
 });
 
+for (const [who, pw] of [['보기', VIEW_PW], ['목자', EDIT_PW], ['새가족팀', NF_PW]]) {
+  test(`대시보드(${who}): 불일치 목장은 빨간 테두리가 깜빡이고 "불일치 N명", 누르면 양쪽 누락 이름이 나온다`, async ({ page }) => {
+    await seedRecon(page);
+    await login(page, pw);
+    const rows = page.locator('#rows .row');
+    const ga = rows.filter({ hasText: '가목장' }), ra = rows.filter({ hasText: '라목장' });
+    await expect(ga).toHaveClass(/\bmis\b/);
+    await expect(ga.locator('.badge.mis')).toHaveText('불일치 2명');        // 목자 쪽 누락 1 + 새가족팀 쪽 누락 1
+    await expect(ra).not.toHaveClass(/\bmis\b/);                          // 미제출 목장은 불일치가 아님
+    expect(await ga.evaluate(e => getComputedStyle(e).animationName)).toBe('misBlink');
+    await ga.locator('button[data-open]').click();
+    const det = ga.locator('.detail');
+    await expect(det).toContainText('불일치 2명');
+    await expect(det.locator('p:has-text("목자 쪽 누락") + .chips')).toContainText('다은혜');
+    await expect(det.locator('p:has-text("새가족팀 쪽 누락") + .chips')).toContainText('나목원');
+  });
+}
+
+test('대시보드: 새가족팀이 그날 아무도 체크하지 않았으면 불일치 표시가 없다', async ({ page }) => {
+  await seedRecon(page);
+  const d = await page.inputValue('#date');
+  await page.evaluate((d) => { const x = JSON.parse(localStorage.getItem('demo')); delete x.welcome[d]; localStorage.setItem('demo', JSON.stringify(x)); }, d);
+  await page.reload();
+  await login(page, VIEW_PW);
+  await expect(page.locator('#rows .row').first()).toBeVisible();
+  await expect(page.locator('#rows .row.mis')).toHaveCount(0);
+  await expect(page.locator('.badge.mis')).toHaveCount(0);
+});
+
+test('대시보드: 동작 줄이기 설정이면 깜빡이지 않고 빨간 테두리만', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await seedRecon(page);
+  await login(page, VIEW_PW);
+  const ga = page.locator('#rows .row.mis').first();
+  await expect(ga).toBeVisible();
+  expect(await ga.evaluate(e => getComputedStyle(e).animationName)).toBe('none');
+  expect(await ga.evaluate(e => getComputedStyle(e).borderTopWidth)).toBe('2px');
+});
+
 /* ---------- 보고 탭 없음 · 미래 날짜 막기 ---------- */
 test('웹앱에는 보고 탭이 없다 (분기 통계는 구글 시트에서)', async ({ page }) => {
   await page.goto('/');
