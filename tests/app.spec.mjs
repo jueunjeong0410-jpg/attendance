@@ -195,16 +195,28 @@ test('구글 시트 버튼은 새가족팀에게만 보이고 새 탭으로 열�
   await expect(link).toContainText('구글 시트');
 });
 
-for (const [who, pw] of [['목자', EDIT_PW], ['보기', VIEW_PW]]) {
-  test(`${who} 권한에는 구글 시트 버튼도 링크 주소도 없다`, async ({ page }) => {
-    await page.goto('/');
-    await login(page, pw);
-    await expect(page.locator('#v-dashboard')).toBeVisible();
-    const link = page.locator('#sheetLink');
-    await expect(link).toBeHidden();
-    expect(await link.getAttribute('href')).toBeNull();
-  });
-}
+test('보기 권한에는 구글 시트 버튼도 링크 주소도 없다', async ({ page }) => {
+  await page.goto('/');
+  await login(page, VIEW_PW);
+  await expect(page.locator('#v-dashboard')).toBeVisible();
+  const link = page.locator('#sheetLink');
+  await expect(link).toBeHidden();
+  expect(await link.getAttribute('href')).toBeNull();
+});
+
+test('목자에게는 구글 시트 버튼이 보이지만 링크 주소가 없고, 누르면 접근권한이 없다고 뜬다', async ({ page, context }) => {
+  await page.goto('/');
+  await login(page, EDIT_PW);
+  const link = page.locator('#sheetLink');
+  await expect(link).toBeVisible();
+  expect(await link.getAttribute('href')).toBeNull();
+  const pages = context.pages().length;
+  await link.click();
+  await expect(page.locator('#toast')).toHaveText('접근권한이 없습니다.');
+  await expect(page.locator('#toast')).toHaveClass(/on/);
+  expect(context.pages().length).toBe(pages);                       // 새 탭이 열리지 않음
+  expect(page.url()).not.toContain('docs.google.com');
+});
 
 test('새가족팀은 목장 출석 체크·명단 수정을 못 한다', async ({ page }) => {
   await page.goto('/');
@@ -413,9 +425,23 @@ test('보기·목자 권한은 연락처(전화번호)를 읽을 수 없다', as
 /* ---------- 새가족팀 페이지 ---------- */
 const FAKE_CONTACTS = { m_19960215_가하늘: { phone: '010-1234-5678', address: '가짜시 가짜동 1', birth: '1996-02-15', memo: '' } };
 
-test('새가족 탭은 새가족팀에게만 보인다', async ({ page }) => {
-  await page.goto('/');
+test('목자에게는 새가족 탭이 보이지만 안내만 뜨고, 검색·등록은 못 한다', async ({ page }) => {
+  await seed(page, { members: FAKE_MEMBERS, contacts: FAKE_CONTACTS });
   await login(page, EDIT_PW);
+  await expect(page.locator('#tabWelcome')).toBeVisible();
+  await page.click('#tabWelcome');
+  await expect(page.locator('#welcomeBody')).toContainText('목자로 들어오셨어요');
+  await expect(page.locator('#welcomeBody')).toContainText('새가족팀 비밀번호');
+  await expect(page.locator('#ws')).toHaveCount(0);
+  await expect(page.locator('#wRegBtn')).toHaveCount(0);
+  await expect(page.locator('#welcomeBody')).not.toContainText('010-');   // 연락처가 새지 않음
+  await page.click('#lo3');
+  await expect(page.locator('#v-login')).toBeVisible();
+});
+
+test('보기 권한에는 새가족 탭이 없다', async ({ page }) => {
+  await page.goto('/');
+  await login(page, VIEW_PW);
   await expect(page.locator('#tabWelcome')).toBeHidden();
   await page.goto('/#welcome');
   await expect(page.locator('#welcomeBody')).toContainText('새가족팀 전용');
