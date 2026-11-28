@@ -472,6 +472,9 @@ const fmtPhone=v=>{let d=String(v||'').replace(/\D/g,'');if(d.length===10&&d[0]=
 const checked=()=>welcome?.checked||{};
 function renderWelcome(){
   const box=$('#welcomeBody');
+  if(role==='edit'){box.innerHTML=`<div class="panel"><h2 style="margin-top:0">목자로 들어오셨어요</h2>
+    <p>새가족 출석 체크와 등록은 <b>새가족팀 비밀번호</b>로 들어와야 할 수 있어요. 목장 출석은 ‘출석체크’ 탭에서 해 주세요.</p>
+    <button class="btn ghost" id="lo3">로그아웃</button></div>`;$('#lo3').onclick=()=>store.logout();return}
   if(role!=='nf'){box.innerHTML=`<div class="panel"><h2 style="margin-top:0">새가족팀 전용이에요</h2><p>새가족팀 비밀번호로 들어와야 볼 수 있어요.</p></div>`;return}
   if(typing('#v-welcome')&&box.querySelector('#ws')){drawWResults();drawWChecked();drawRecon();return}
   const open=yearOpen(curYear()),n=Object.keys(checked()).length;
@@ -563,14 +566,14 @@ function render(){
   const out=!role;
   $('.date').hidden=out;$('.tabs').hidden=out;$('#v-login').hidden=!out;
   $('#v-dashboard').hidden=out||view!=='dashboard';$('#v-check').hidden=out||view!=='check';$('#v-welcome').hidden=out||view!=='welcome';
-  $('#tabWelcome').hidden=role!=='nf';
+  $('#tabWelcome').hidden=role!=='nf'&&role!=='edit';
   if(out){if(!$('#loginBody').innerHTML)renderLogin($('#loginBody'));return}
   document.querySelectorAll('.tabs a').forEach(a=>{if(a.dataset.v===view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   if(view==='dashboard')renderDash();else if(view==='welcome')renderWelcome();else if(!typing())renderCheck();
   sheetBtn();
 }
-/* 구글 시트 버튼: 새가족팀만 보여요. 다른 권한은 버튼도, 링크 주소도 없어요 */
-function sheetBtn(){const a=$('#sheetLink');const ok=!!SHEET_URL&&role==='nf';a.hidden=!ok;
+/* 구글 시트 버튼: 새가족팀만 열 수 있어요. 목자에게는 버튼만 보이고 링크 주소는 없어요(누르면 '접근권한이 없습니다.') */
+function sheetBtn(){const a=$('#sheetLink');const ok=!!SHEET_URL&&role==='nf';a.hidden=!(ok||(!!SHEET_URL&&role==='edit'));
   if(ok)a.href=SHEET_URL;else a.removeAttribute('href')}
 const route=()=>{view={'#check':'check','#welcome':'welcome'}[location.hash]||'dashboard';render()};
 addEventListener('hashchange',route);
@@ -592,7 +595,7 @@ function subAll(){
 }
 store.onAuth(r=>{if(r===role&&unG)return;role=r;editing=false;draft=null;if(!r)$('#loginBody').innerHTML='';subAll();render()});
 $('#logoutD').onclick=()=>store.logout();
-$('#sheetLink').onclick=e=>{if(role!=='nf'){e.preventDefault();toast('새가족팀만 쓸 수 있는 기능이에요',3000)}};
+$('#sheetLink').onclick=e=>{if(role!=='nf'){e.preventDefault();toast('접근권한이 없습니다.',3000)}};
 route();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
