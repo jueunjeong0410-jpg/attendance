@@ -18,7 +18,8 @@
  * 새가족: 앱에서 '새가족 등록'을 하면 '새가족' 탭(두 번째)에 인적사항이 올라가요.
  * 알림 (메일·휴대폰 푸시, 둘 다 무료):
  *   1) 새가족 등록 → 회계팀에 헌금봉투 준비 부탁   스크립트 속성 NEWCOMER_EMAILS / NEWCOMER_PUSH
- *   2) 주일 15:30 무렵 출석 미제출 목장 → 그 목장 목자에게만   '목자 알림' 탭(1~15번 채널, B열에 목장 이름)
+ *   2) 주일 15:30 무렵 출석 미제출 목장 → 그 목장 목자에게만   '알림 채널' 탭(1~15번 채널, B열에 목장 이름)
+ *   3) 같은 때 목자 체크 ↔ 새가족팀 체크 불일치 → 목자 쪽 누락은 그 목장 채널로, 전체 요약은 새가족팀 채널로
  *      전체 요약(어느 목장이 안 냈는지)은 관리자에게   스크립트 속성 REMIND_EMAILS / REMIND_PUSH
  *   _EMAILS 는 메일 주소(쉼표로 여러 명), _PUSH 는 ntfy 앱의 비밀 채널 이름이에요. 비워 두면 그 방법은 안 보내요.
  * 출결버스 가져오기: '출결버스 가져오기' 탭에 출결버스 월별 출결조회 표를 붙여 넣고 메뉴를 누르면
@@ -42,8 +43,8 @@ function onOpen() {
     .addItem('출결버스 출석 가져오기 (출결버스 가져오기 탭 → 앱)', 'importCheckbus')
     .addItem('알림 시험 보내기', 'testAlerts')
     .addSeparator()
-    .addItem('목자 알림 채널 만들기·확인 (1~15번)', 'setupMokjaAlerts')
-    .addItem('목자 알림 시험 보내기 (번호 하나)', 'testMokjaAlert')
+    .addItem('알림 채널 만들기·확인 (목장 1~15번 + 새가족팀)', 'setupMokjaAlerts')
+    .addItem('알림 채널 시험 보내기 (하나만)', 'testMokjaAlert')
     .addToUi();
 }
 
@@ -79,7 +80,7 @@ function updateAttendanceSheet() {
     ss.setActiveSheet(nf); ss.moveActiveSheet(2); front = 2;
     syncNotifyConfig_(p, token);   // 새가족 알림은 앱(새가족팀 휴대폰)이 보내요. 채널 이름만 Firebase에 넣어 둬요
   }
-  if (ss.getSheetByName(MOKJA_SHEET)) writeMokjaSheet_(mokjaTopics_(false), groups, thisYear);   // 목장 이름 연결 상태만 새로 확인
+  if (alertSheet_()) writeMokjaSheet_(mokjaTopics_(false), groups, thisYear);   // 목장 이름 연결 상태만 새로 확인
   yearsToWrite(records, thisYear).forEach(function (y, i) {
     var yearRecords = records.filter(function (r) { return String(r.date || '').slice(0, 4) === String(y); });
     // 목장은 해마다 새로 짜요. 그 해 목장만 쓰고, 다른 해 목장 이름은 기록에 남은 이름 그대로 둬요
@@ -678,10 +679,13 @@ function remindUnsubmitted() {
   var today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
   if (Utilities.formatDate(new Date(), 'Asia/Seoul', 'u') !== '7') return 'not-sunday';   // u: 1=월 … 7=일
   var p = props_(), auth = auth_(p);
-  var miss = unsubmittedGroups(listDocs_(p, auth, 'groups'), listDocs_(p, auth, 'attendance'), today);
+  var groups = listDocs_(p, auth, 'groups'), records = listDocs_(p, auth, 'attendance');
+  var byName = mokjaTopicByName_(mokjaTopics_(false));
+  try { alertMismatch_(p, auth, groups, records, today, byName); } catch (e) { console.error('불일치 알림 실패: ' + e); }   // 실패해도 미제출 알림은 보내요
+  var miss = unsubmittedGroups(groups, records, today);
   if (!miss.length) return 'all-done';
-  // ① 안 낸 목장마다, '목자 알림' 탭에서 그 목장 이름이 적힌 번호의 채널로만 보내요
-  var byName = mokjaTopicByName_(mokjaTopics_(false)), noLink = [];
+  // ① 안 낸 목장마다, '알림 채널' 탭에서 그 목장 이름이 적힌 번호의 채널로만 보내요
+  var noLink = [];
   miss.forEach(function (g) {
     var topic = byName[normName_(g.name)];
     if (!topic) { noLink.push(g.name); return; }
@@ -695,6 +699,43 @@ function remindUnsubmitted() {
     '[청년부] 출석체크 미제출 ' + miss.length + '개 목장',
     '출석체크 후 제출버튼까지 눌러주세요!\n\n아직 안 낸 목장: ' + names.join(', ') + '\n' + APP_CHECK_URL);
   return 'sent ' + miss.length;
+}
+/* 3) 목자 체크 ↔ 새가족팀 체크 불일치 (앱 '대조'와 같은 계산: report 파일의 reconcile)
+ *   새가족팀이 그날 한 명이라도 체크했을 때만 따져요.
+ *   - 목자 쪽 누락(새가족팀은 출석, 목자는 결석) → 그 목장 번호 채널로 이름과 함께
+ *   - 전체 요약(목자 쪽 누락 + 새가족팀 쪽 누락) → 새가족팀 채널로
+ */
+function alertMismatch_(p, auth, groups, records, today, byName) {
+  var y = Number(today.slice(0, 4));
+  var w = listDocs_(p, auth, 'welcome').filter(function (x) { return x.id === today || x.date === today; })[0];
+  var checkedMap = (w && w.checked) || {};
+  if (!Object.keys(checkedMap).length) return 'no-checks';
+  var gs = groups.filter(function (g) { return groupYear(g) === y; })
+    .sort(function (a, b) { return (a.order == null ? 99 : a.order) - (b.order == null ? 99 : b.order); });
+  var attMap = {};
+  records.forEach(function (r) { if (r.date === today) attMap[r.gid] = r; });
+  var R = reconcile(gs, attMap, checkedMap, listDocs_(p, auth, 'members'));
+  if (!R.shepMiss.length && !R.nfMiss.length) return 'match';
+  var byG = {};
+  R.shepMiss.forEach(function (x) { (byG[x.g.id] = byG[x.g.id] || { g: x.g, n: [] }).n.push(x.name); });
+  Object.keys(byG).forEach(function (id) {
+    var o = byG[id], topic = byName[normName_(o.g.name)];
+    if (!topic) return;
+    sendAlert_([], topic, '[청년부] ' + o.g.name + ' 출석 확인 부탁',
+      '새가족팀은 출석으로 체크했는데 결석으로 낸 사람이 있어요: ' + o.n.join(', ') + '\n출석체크에서 확인하고 다시 제출해 주세요.\n' + APP_CHECK_URL,
+      [0, 2000, 5000]);
+  });
+  var nf = nfTopic_(false);
+  if (nf) {
+    var list = function (arr) { return arr.map(function (x) { return x.name + '(' + x.g.name + ')'; }).join(', '); };
+    sendAlert_([], nf, '[청년부] 출석 대조 불일치 ' + (R.shepMiss.length + R.nfMiss.length) + '명',
+      today.slice(5).replace('-', '/') + ' 주일 목자 체크 ↔ 새가족팀 체크\n\n'
+      + (R.shepMiss.length ? '목자 쪽 누락 ' + R.shepMiss.length + '명: ' + list(R.shepMiss) + '\n' : '')
+      + (R.nfMiss.length ? '새가족팀 쪽 누락 ' + R.nfMiss.length + '명: ' + list(R.nfMiss) + '\n' : '')
+      + '\n앱 새가족 탭의 대조에서 확인해 주세요.\nhttps://jueunjeong0410-jpg.github.io/attendance/#welcome',
+      [0, 2000, 5000]);
+  }
+  return 'mismatch ' + (R.shepMiss.length + R.nfMiss.length);
 }
 function turnOnSundayReminder() {
   ScriptApp.getProjectTriggers()
@@ -714,12 +755,24 @@ function testAlerts() {
   return msg;
 }
 
-/* ---------- 목자 알림 (1~15번 채널) ----------
- * 번호마다 ntfy 채널을 하나씩 고정으로 만들어 두고(스크립트 속성 MOKJA_TOPICS), '목자 알림' 탭 B열에 목장 이름을 적으면
+/* ---------- 알림 채널 (목장 1~15번 + 새가족팀) ----------
+ * 번호마다 ntfy 채널을 하나씩 고정으로 만들어 두고(스크립트 속성 MOKJA_TOPICS), '알림 채널' 탭 B열에 목장 이름을 적으면
  * 그 목장이 출석을 안 냈을 때 그 번호 채널로만 알림이 가요. 해가 바뀌면 B열 이름만 바꾸면 되고, 목자는 같은 링크를 계속 써요.
  * 채널 이름을 아는 사람은 알림을 받을 수 있으니 이 탭은 함부로 공유하지 마세요(전화번호·주소는 알림에 안 들어가요).
  */
-var MOKJA_SHEET = '목자 알림';
+var MOKJA_SHEET = '알림 채널';
+var OLD_MOKJA_SHEET = '목자 알림';   // 예전 탭 이름: 있으면 이름만 바꿔서 그대로 써요(B열 유지)
+function alertSheet_() {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(MOKJA_SHEET), old = ss.getSheetByName(OLD_MOKJA_SHEET);
+  if (!sh && old) { old.setName(MOKJA_SHEET); sh = old; }
+  return sh;
+}
+// 새가족팀 채널 (불일치 요약을 받아요). create면 없을 때만 새로 만들어요
+function nfTopic_(create) {
+  var sp = PropertiesService.getScriptProperties(), t = String(sp.getProperty('NF_TOPIC') || '').trim();
+  if (!t && create) { t = 'gangseo-nf-' + Utilities.getUuid().replace(/-/g, '').slice(0, 12); sp.setProperty('NF_TOPIC', t); }
+  return t;
+}
 var MOKJA_COUNT = 15;
 var APP_CHECK_URL = 'https://jueunjeong0410-jpg.github.io/attendance/#check';
 function normName_(v) { return String(v || '').replace(/\s/g, ''); }
@@ -739,7 +792,7 @@ function mokjaTopics_(create) {
 }
 // 탭 B열(목장 이름) → 그 번호의 채널. 같은 이름이 두 번 있으면 앞 번호
 function mokjaTopicByName_(topics) {
-  var map = {}, sh = SpreadsheetApp.getActive().getSheetByName(MOKJA_SHEET);
+  var map = {}, sh = alertSheet_();
   if (!sh) return map;
   sh.getRange(3, 1, MOKJA_COUNT, 2).getValues().forEach(function (r) {
     var n = Number(r[0]), key = normName_(r[1]);
@@ -747,9 +800,9 @@ function mokjaTopicByName_(topics) {
   });
   return map;
 }
-// '목자 알림' 탭 그리기. B열(직접 적은 목장 이름)은 지우지 않고, 처음 만들 때만 올해 목장으로 채워 둬요
+// '알림 채널' 탭 그리기. B열(직접 적은 목장 이름)은 지우지 않고, 처음 만들 때만 올해 목장으로 채워 둬요
 function writeMokjaSheet_(topics, groups, year) {
-  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(MOKJA_SHEET), names = [];
+  var ss = SpreadsheetApp.getActive(), sh = alertSheet_(), names = [];
   var yearGroups = groups.filter(function (g) { return groupYear(g) === year; })
     .sort(function (a, b) { return (a.order == null ? 99 : a.order) - (b.order == null ? 99 : b.order); });
   if (sh) names = sh.getRange(3, 2, MOKJA_COUNT, 1).getValues().map(function (r) { return String(r[0] == null ? '' : r[0]).trim(); });
@@ -768,10 +821,13 @@ function writeMokjaSheet_(topics, groups, year) {
   }
   var missing = yearGroups.filter(function (g) { return !used[normName_(g.name)]; }).map(function (g) { return g.name; });
   sh.clear();
-  sh.getRange(1, 1, 1, 5).setValues([['B열에 목장 이름을 적으면, 그 목장이 주일 15:30까지 출석을 안 냈을 때 그 번호 채널로만 알림이 가요. 목자에게는 자기 번호의 구독 링크(E열)를 보내 주세요.', '', '', '', '']]);
+  sh.getRange(1, 1, 1, 5).setValues([['B열에 목장 이름을 적으면, 그 목장이 주일 15:30까지 출석을 안 냈거나 새가족팀 체크와 다를 때 그 번호 채널로만 알림이 가요. 목자에게는 자기 번호의 구독 링크(E열)를 보내 주세요.', '', '', '', '']]);
   sh.getRange(2, 1, 1, 5).setValues([['번호', '목장 이름 (직접 적기)', '앱 연결 확인', 'ntfy 채널 이름', '구독 링크 (목자에게 보내기)']]).setFontWeight('bold').setBackground('#e8f0fe');
   sh.getRange(3, 1, MOKJA_COUNT, 5).setValues(rows);
-  sh.getRange(3 + MOKJA_COUNT + 1, 1, 1, 5).setValues([[missing.length ? '번호가 없는 ' + year + '년 목장: ' + missing.join(', ') : year + '년 목장이 모두 번호에 연결됐어요', '', '', '', '']]);
+  var nf = nfTopic_(false);
+  sh.getRange(3 + MOKJA_COUNT, 1, 1, 5).setValues([['새가족팀', '새가족팀', '목자 체크 ↔ 새가족팀 체크 불일치 요약', nf, nf ? 'https://ntfy.sh/' + nf : '채널 없음: 메뉴에서 만들어 주세요']]);
+  sh.getRange(3 + MOKJA_COUNT, 1, 1, 5).setBackground('#fff4e5');
+  sh.getRange(3 + MOKJA_COUNT + 2, 1, 1, 5).setValues([[missing.length ? '번호가 없는 ' + year + '년 목장: ' + missing.join(', ') : year + '년 목장이 모두 번호에 연결됐어요', '', '', '', '']]);
   sh.setFrozenRows(2);
   sh.setColumnWidths(1, 1, 50); sh.setColumnWidths(2, 1, 160); sh.setColumnWidths(3, 1, 220); sh.setColumnWidths(4, 1, 260); sh.setColumnWidths(5, 1, 360);
   return sh;
@@ -779,22 +835,30 @@ function writeMokjaSheet_(topics, groups, year) {
 // 메뉴: 1~15번 채널을 만들고(이미 있으면 그대로) 탭을 그려요
 function setupMokjaAlerts() {
   var topics = mokjaTopics_(true), p = props_(), auth = auth_(p);
+  nfTopic_(true);
   var year = Number(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy'));
   var sh = writeMokjaSheet_(topics, listDocs_(p, auth, 'groups'), year);
-  try { SpreadsheetApp.getActive().setActiveSheet(sh); SpreadsheetApp.getActive().toast('1~15번 목자 알림 채널이 준비됐어요. B열 목장 이름을 확인해 주세요.', '목자 알림'); } catch (e) {}
+  try { SpreadsheetApp.getActive().setActiveSheet(sh); SpreadsheetApp.getActive().toast('목장 1~15번과 새가족팀 알림 채널이 준비됐어요. B열 목장 이름을 확인해 주세요.', '알림 채널'); } catch (e) {}
   return topics.length;
 }
 // 메뉴: 번호 하나에만 시험 알림
 function testMokjaAlert() {
   var ui = SpreadsheetApp.getUi();
-  var r = ui.prompt('목자 알림 시험', '몇 번 채널로 보낼까요? (1~' + MOKJA_COUNT + ')', ui.ButtonSet.OK_CANCEL);
+  var r = ui.prompt('알림 채널 시험', '어느 채널로 보낼까요? 목장 번호(1~' + MOKJA_COUNT + ') 또는 "새가족팀"', ui.ButtonSet.OK_CANCEL);
   if (r.getSelectedButton() !== ui.Button.OK) return;
-  ui.alert(sendMokjaTest_(Number(String(r.getResponseText()).trim())));
+  var v = String(r.getResponseText()).trim();
+  ui.alert(/^새가족/.test(v) ? sendNfTest_() : sendMokjaTest_(Number(v)));
+}
+function sendNfTest_() {
+  var topic = nfTopic_(false);
+  if (!topic) return '새가족팀 채널이 아직 없어요. 메뉴에서 "알림 채널 만들기"를 먼저 눌러 주세요.';
+  var r = sendAlert_([], topic, '[청년부] 시험 알림 (새가족팀)', '목자 체크와 새가족팀 체크가 다를 때 이 채널로 알려 드려요.\n(시험 알림이에요)', [0, 2000, 5000]);
+  return r.sent ? '새가족팀 채널로 시험 알림을 보냈어요.' : '새가족팀 채널로 보내지 못했어요. 실행 기록의 오류를 확인해 주세요.';
 }
 function sendMokjaTest_(n) {
   if (!(n >= 1 && n <= MOKJA_COUNT) || Math.floor(n) !== n) return '1~' + MOKJA_COUNT + ' 사이 번호를 적어 주세요.';
   var topic = mokjaTopics_(false)[n - 1];
-  if (!topic) return n + '번 채널이 아직 없어요. 메뉴에서 "목자 알림 채널 만들기"를 먼저 눌러 주세요.';
+  if (!topic) return n + '번 채널이 아직 없어요. 메뉴에서 "알림 채널 만들기"를 먼저 눌러 주세요.';
   var r = sendAlert_([], topic, '[청년부] 시험 알림 (' + n + '번 목자)', '출석체크 후 제출버튼까지 눌러주세요!\n(시험 알림이에요)', [0, 2000, 5000]);
   return r.sent ? n + '번 채널로 시험 알림을 보냈어요.' : n + '번 채널로 보내지 못했어요. 실행 기록의 오류를 확인해 주세요.';
 }
