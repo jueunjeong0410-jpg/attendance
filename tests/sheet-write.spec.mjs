@@ -232,7 +232,7 @@ test('미제출 알림: 모두 냈거나 일요일이 아니면 보내지 않는
   expect(c.mails.length).toBe(0);
 });
 
-test('주일 알림 켜기: 일요일 15:30 미제출, 17:30 불일치 (한국 시간) 예약, 여러 번 눌러도 하나씩', () => {
+test('주일 알림 켜기: 일요일 15:30 미제출·불일치, 17:30 불일치 한 번 더 (한국 시간) 예약, 여러 번 눌러도 하나씩', () => {
   const c = ctxFor({});
   c.turnOnSundayReminder(); c.turnOnSundayReminder();
   expect(c.triggers.length).toBe(2);
@@ -485,7 +485,7 @@ function mmCtx(checked) {
   return c;
 }
 
-test('불일치 알림(17:30): 다른 목장의 목자 채널과 새가족팀 채널로 "000목장 (이름) 출석체크 확인 후 다시 반영해주세요." (양쪽 누락 모두)', () => {
+test('불일치 알림: 다른 목장의 목자 채널과 새가족팀 채널로 "000목장 (이름) 출석체크 확인 후 다시 반영해주세요." (양쪽 누락 모두)', () => {
   const c = mmCtx({ a: { name: '가하늘' }, c: { name: '다은혜' }, d: { name: '라목원' } });
   const topics = JSON.parse(c.props.MOKJA_TOPICS), nf = c.props.NF_TOPIC;
   expect(c.remindMismatch()).toBe('mismatch 2');
@@ -511,10 +511,18 @@ test('불일치 알림: 목장 이름이 "목장"으로 안 끝나면 붙여 주
   expect(nfMsg.slice(0, 2)).toEqual(['가목장 (다은혜, 나목원) 출석체크 확인 후 다시 반영해주세요.', '라목장 (라목원) 출석체크 확인 후 다시 반영해주세요.']);
 });
 
-test('불일치 알림: 15:30 미제출 알림에는 섞이지 않는다', () => {
+test('불일치 알림: 15:30(미제출 알림과 함께)에 한 번, 17:30에 한 번 더 같은 문장으로. 고쳐서 맞으면 17:30엔 안 간다', () => {
   const c = mmCtx({ a: { name: '가하늘' }, c: { name: '다은혜' }, d: { name: '라목원' } });
-  expect(c.remindUnsubmitted()).toBe('all-done');
-  expect(c.pushes.length).toBe(0);
+  const topics = JSON.parse(c.props.MOKJA_TOPICS), nf = c.props.NF_TOPIC;
+  expect(c.remindUnsubmitted()).toBe('all-done');                              // 미제출은 없음
+  expect(c.pushes.map(p => p.topic)).toEqual([topics[0], nf]);
+  expect(c.pushes[0].message.split('\n')[0]).toBe('가목장 (다은혜, 나목원) 출석체크 확인 후 다시 반영해주세요.');
+  c.pushes.length = 0;
+  expect(c.remindMismatch()).toBe('mismatch 2');                                // 17:30 한 번 더
+  expect(c.pushes.map(p => p.topic)).toEqual([topics[0], nf]);
+  const ok = mmCtx({ a: { name: '가하늘' }, b: { name: '나목원' }, d: { name: '라목원' } });   // 그새 맞춰졌으면
+  expect(ok.remindMismatch()).toBe('match');
+  expect(ok.pushes.length).toBe(0);
 });
 
 test('불일치 알림: 새가족팀이 그날 아무도 체크 안 했거나 양쪽이 같거나 일요일이 아니면 보내지 않는다', () => {
