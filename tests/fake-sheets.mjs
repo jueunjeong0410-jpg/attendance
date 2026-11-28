@@ -48,6 +48,7 @@ function makeRange(sh, r, c, nr, nc) {
     where: { r, c, nr, nc },
     setValues(v) { v.forEach((row, i) => row.forEach((x, j) => { sh.cells[(r + i) + ',' + (c + j)] = x; })); return chain(rg); },
     setValue(x) { sh.cells[r + ',' + c] = x; return chain(rg); },
+    getValues() { return [...Array(nr).keys()].map(i => [...Array(nc).keys()].map(j => { const v = sh.cells[(r + i) + ',' + (c + j)]; return v === undefined ? '' : v; })); },
     breakApart() { sh.merges = sh.merges.filter(m => !overlaps(m)); return chain(rg); },
     merge() {
       const fr = sh.frozenRows, fc = sh.frozenCols;
@@ -125,7 +126,7 @@ export function makeAppsScriptGlobals({ ss, groups = [], records = [], collectio
         return ok({ documents: (data[col] || []).map(doc(col)) });
       },
     },
-    Utilities: { sleep() {}, formatDate: (d, _tz, fmt) => (fmt === 'yyyy' ? now.slice(0, 4) : fmt === 'yyyy-MM-dd' ? now : fmt === 'yyyy-MM' ? now.slice(0, 7)
+    Utilities: { sleep() {}, getUuid: () => { g.uuidN = (g.uuidN || 0) + 1; return 'fake-' + String(g.uuidN).padStart(4, '0') + '-uuid-abcdef12'; }, formatDate: (d, _tz, fmt) => (fmt === 'yyyy' ? now.slice(0, 4) : fmt === 'yyyy-MM-dd' ? now : fmt === 'yyyy-MM' ? now.slice(0, 7)
       : fmt === 'u' ? String(new Date(now + 'T12:00:00Z').getUTCDay() || 7) : '11/23 02:00') },
     console: { error() {}, log() {} },
   };
