@@ -460,7 +460,10 @@ test('새가족팀: 이름 검색 → 출석 → 취소, 인원 수가 바로 �
   await page.click('#wRes [data-chk="m_20050327_다은혜"]');
   await expect(page.locator('#wN')).toHaveText('1');
   await expect(page.locator('#wChk')).toContainText('다은혜');
-  await page.click('#wChk [data-chk="m_20050327_다은혜"]');                  // 취소
+  await page.click('#wChk [data-chk="m_20050327_다은혜"]');                  // 취소 → 확인 창
+  await expect(page.locator('.cfm')).toContainText('정말 취소하시겠습니까?');
+  await page.click('#cfmY');                                                 // 네
+  await expect(page.locator('.cfm')).toHaveCount(0);
   await expect(page.locator('#wN')).toHaveText('0');
   await page.fill('#ws', '없는이름');
   await expect(page.locator('#wRes')).toContainText('새가족 등록');
@@ -539,9 +542,12 @@ test('대조: 일치·목자 쪽 누락·새가족팀 쪽 누락·목장 없음�
   await seedRecon(page);
   await login(page, NF_PW);
   await page.goto('/#welcome');
+  await page.click('#wTabR');
   const R = page.locator('#wRecon');
-  await expect(R.locator('.big')).toContainText('6');                        // 공식 출석: 한 곳이라도 체크
-  await expect(R).toContainText('양쪽 일치1명');
+  await expect(R).toBeVisible();
+  await expect(R.locator('.big')).toHaveCount(0);                            // 공식 출석 칸 없음
+  await expect(R).not.toContainText('양쪽 일치');                            // 양쪽 일치 칸 없음
+  await expect(R).toContainText('목자 쪽 누락1명');
   const sec = async (title) => (await R.locator(`h3:has-text("${title}") + p + .chips`).innerText()).replace(/\s+/g, ' ');
   expect(await sec('목자 쪽 누락')).toContain('다은혜');                       // 새가족팀 O, 목자 X
   expect(await sec('새가족팀 쪽 누락')).toContain('나목원');                   // 목자 O, 새가족팀 없음
@@ -556,6 +562,94 @@ test('대시보드 큰 숫자는 공식 출석(목자 체크 + 새가족팀 체�
   await login(page, VIEW_PW);
   await expect(page.locator('#tTotal')).toContainText('6');
   await expect(page.locator('#tRate')).toContainText('목자 체크 3 · 새가족팀 체크 4');
+});
+
+for (const [who, pw] of [['보기', VIEW_PW], ['목자', EDIT_PW], ['새가족팀', NF_PW]]) {
+  test(`대시보드(${who}): 불일치 목장은 빨간 테두리가 깜빡이고 "불일치 N명", 누르면 양쪽 누락 이름이 나온다`, async ({ page }) => {
+    await seedRecon(page);
+    await login(page, pw);
+    const rows = page.locator('#rows .row');
+    const ga = rows.filter({ hasText: '가목장' }), ra = rows.filter({ hasText: '라목장' });
+    await expect(ga).toHaveClass(/\bmis\b/);
+    await expect(ga.locator('.badge.mis')).toHaveText('불일치 2명');        // 목자 쪽 누락 1 + 새가족팀 쪽 누락 1
+    await expect(ra).not.toHaveClass(/\bmis\b/);                          // 미제출 목장은 불일치가 아님
+    expect(await ga.evaluate(e => getComputedStyle(e).animationName)).toBe('misBlink');
+    await ga.locator('button[data-open]').click();
+    const det = ga.locator('.detail');
+    await expect(det).toContainText('불일치 2명');
+    await expect(det.locator('p:has-text("목자 쪽 누락") + .chips')).toContainText('다은혜');
+    await expect(det.locator('p:has-text("새가족팀 쪽 누락") + .chips')).toContainText('나목원');
+  });
+}
+
+test('대시보드: 새가족팀이 그날 아무도 체크하지 않았으면 불일치 표시가 없다', async ({ page }) => {
+  await seedRecon(page);
+  const d = await page.inputValue('#date');
+  await page.evaluate((d) => { const x = JSON.parse(localStorage.getItem('demo')); delete x.welcome[d]; localStorage.setItem('demo', JSON.stringify(x)); }, d);
+  await page.reload();
+  await login(page, VIEW_PW);
+  await expect(page.locator('#rows .row').first()).toBeVisible();
+  await expect(page.locator('#rows .row.mis')).toHaveCount(0);
+  await expect(page.locator('.badge.mis')).toHaveCount(0);
+});
+
+test('대시보드: 동작 줄이기 설정이면 깜빡이지 않고 빨간 테두리만', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await seedRecon(page);
+  await login(page, VIEW_PW);
+  const ga = page.locator('#rows .row.mis').first();
+  await expect(ga).toBeVisible();
+  expect(await ga.evaluate(e => getComputedStyle(e).animationName)).toBe('none');
+  expect(await ga.evaluate(e => getComputedStyle(e).borderTopWidth)).toBe('2px');
+});
+
+test('새가족 페이지: 위쪽 메뉴로 [출석 체크]와 [대조]를 따로 본다. 출석 체크 옆엔 숫자가 없고, 대조엔 불일치 수', async ({ page }) => {
+  await seedRecon(page);
+  await login(page, NF_PW);
+  await page.goto('/#welcome');
+  const tc = page.locator('#wTabC'), tr = page.locator('#wTabR');
+  await expect(tc).toHaveText('출석 체크');                                   // 숫자 없음
+  await expect(tc).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#ws')).toBeVisible();                            // 검색·오늘 체크한 사람 = 그대로
+  await expect(page.locator('#wChk')).toBeVisible();
+  await expect(page.locator('#wRecon')).toBeHidden();
+  await expect(page.locator('#wMisN')).toHaveText('2');                       // 목자 쪽 1 + 새가족팀 쪽 1
+  await tr.click();
+  await expect(tr).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#wRecon')).toBeVisible();
+  await expect(page.locator('#ws')).toBeHidden();
+  await page.evaluate(() => { location.hash = '#dashboard'; });
+  await page.evaluate(() => { location.hash = '#welcome'; });
+  await expect(page.locator('#wRecon')).toBeVisible();
+  await tc.click();
+  await expect(page.locator('#ws')).toBeVisible();
+});
+
+test('새가족팀 출석 취소: "정말 취소하시겠습니까?"에서 아니오·Esc·바깥 누르기는 그대로, 네일 때만 취소', async ({ page }) => {
+  await seed(page, { members: FAKE_MEMBERS, contacts: FAKE_CONTACTS });
+  await login(page, NF_PW);
+  await page.click('#tabWelcome');
+  await page.fill('#ws', '하늘');
+  await page.click('#wRes [data-chk="m_19960215_가하늘"]');                   // 출석은 확인 없이 바로
+  await expect(page.locator('.cfm')).toHaveCount(0);
+  await expect(page.locator('#wN')).toHaveText('1');
+  const cancel = () => page.click('#wChk [data-chk="m_19960215_가하늘"]');
+  await cancel();
+  await expect(page.locator('.cfm [role=alertdialog]')).toContainText('가하늘 출석');
+  await expect(page.locator('#cfmN')).toBeFocused();                          // 기본은 아니오
+  await page.click('#cfmN');
+  await expect(page.locator('.cfm')).toHaveCount(0);
+  await expect(page.locator('#wN')).toHaveText('1');
+  await cancel(); await page.keyboard.press('Escape');
+  await expect(page.locator('#wN')).toHaveText('1');
+  await cancel(); await page.keyboard.press('Enter');                         // 엔터 = 아니오(포커스)
+  await expect(page.locator('#wN')).toHaveText('1');
+  await cancel(); await page.mouse.click(5, 5);                               // 바깥
+  await expect(page.locator('.cfm')).toHaveCount(0);
+  await expect(page.locator('#wN')).toHaveText('1');
+  await page.click('#wRes [data-chk="m_19960215_가하늘"]');                   // 검색 결과의 취소도 똑같이
+  await page.click('#cfmY');
+  await expect(page.locator('#wN')).toHaveText('0');
 });
 
 /* ---------- 보고 탭 없음 · 미래 날짜 막기 ---------- */

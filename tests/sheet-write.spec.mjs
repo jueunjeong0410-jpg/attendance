@@ -232,12 +232,14 @@ test('미제출 알림: 모두 냈거나 일요일이 아니면 보내지 않는
   expect(c.mails.length).toBe(0);
 });
 
-test('미제출 알림 켜기: 매주 일요일 15시 30분 무렵(한국 시간) 예약, 여러 번 눌러도 하나', () => {
+test('주일 알림 켜기: 일요일 15:30 미제출·불일치, 17:30 불일치 한 번 더 (한국 시간) 예약, 여러 번 눌러도 하나씩', () => {
   const c = ctxFor({});
   c.turnOnSundayReminder(); c.turnOnSundayReminder();
-  expect(c.triggers.length).toBe(1);
+  expect(c.triggers.length).toBe(2);
   expect(c.triggers[0].fn).toBe('remindUnsubmitted');
   expect(c.triggers[0].spec).toEqual([['timeBased'], ['onWeekDay', 'SUNDAY'], ['atHour', 15], ['nearMinute', 30], ['inTimezone', 'Asia/Seoul']]);
+  expect(c.triggers[1].fn).toBe('remindMismatch');
+  expect(c.triggers[1].spec).toEqual([['timeBased'], ['onWeekDay', 'SUNDAY'], ['atHour', 17], ['nearMinute', 30], ['inTimezone', 'Asia/Seoul']]);
 });
 
 /* ---------- 출결버스 출석 가져오기 ---------- */
@@ -365,7 +367,7 @@ test('출석현황 탭: 현장 출석(새가족팀·출결버스)은 "출", 목�
   expect([at(3, c15), at(3, c22)]).toEqual([3, 2]);                                       // 총 참석 = 합집합
 });
 
-/* ---------- 목자 알림 (1~15번 채널, '목자 알림' 탭) ---------- */
+/* ---------- 알림 채널 (목장 1~15번 + 새가족팀, '알림 채널' 탭) ---------- */
 const MG = [{ id: 'g01', name: '가목장', leader: '가목자', order: 1 }, { id: 'g02', name: '나 목장', leader: '나목자', order: 2 },
   { id: 'g03', name: '다목장', leader: '다목자', order: 3 }, { id: '2025_g09', year: 2025, name: '옛목장', order: 9 }];
 const mokRows = (sh) => [...Array(15).keys()].map(i => [1, 2, 3, 4, 5].map(c => sh.value(3 + i, c)));
@@ -377,28 +379,28 @@ test('목자 알림 채널 만들기: 1~15번 채널이 생기고, 처음엔 올
   expect(topics.length).toBe(15);
   expect(new Set(topics).size).toBe(15);                                    // 번호마다 다른 채널
   topics.forEach((t, i) => expect(t).toMatch(new RegExp('^gangseo-mokja' + (i + 1) + '-[0-9a-z]{12}$')));
-  const sh = c.SpreadsheetApp.getActive().getSheetByName('목자 알림');
+  const sh = c.SpreadsheetApp.getActive().getSheetByName('알림 채널');
   const rows = mokRows(sh);
   expect(rows[0]).toEqual([1, '가목장', '연결됨 · 목자 가목자', topics[0], 'https://ntfy.sh/' + topics[0]]);
   expect(rows[1].slice(0, 3)).toEqual([2, '나 목장', '연결됨 · 목자 나목자']);
   expect(rows[3].slice(0, 3)).toEqual([4, '', '']);                         // 빈 번호
   expect(rows.map(r => r[1])).not.toContain('옛목장');                       // 지난해 목장은 안 들어감
-  expect(sh.value(19, 1)).toBe('2026년 목장이 모두 번호에 연결됐어요');
+  expect(sh.value(20, 1)).toBe('2026년 목장이 모두 번호에 연결됐어요');
 });
 
 test('목자 알림 채널: 다시 눌러도 이미 있는 채널은 절대 안 바뀌고(목자 링크 유지), 직접 적은 목장 이름도 지워지지 않는다', () => {
   const c = ctxFor({ groups: MG, props: {} });
   c.setupMokjaAlerts();
   const before = c.props.MOKJA_TOPICS;
-  const sh = c.SpreadsheetApp.getActive().getSheetByName('목자 알림');
+  const sh = c.SpreadsheetApp.getActive().getSheetByName('알림 채널');
   sh.getRange(3, 2).setValue('다목장');                                      // 1번에 다목장을 직접 적음
   sh.getRange(5, 2).setValue('없는목장');
   c.setupMokjaAlerts();
   expect(c.props.MOKJA_TOPICS).toBe(before);
-  const rows = mokRows(c.SpreadsheetApp.getActive().getSheetByName('목자 알림'));
+  const rows = mokRows(c.SpreadsheetApp.getActive().getSheetByName('알림 채널'));
   expect(rows[0].slice(1, 3)).toEqual(['다목장', '연결됨 · 목자 다목자']);
   expect(rows[2].slice(1, 3)).toEqual(['없는목장', '앱에 이 이름의 2026년 목장이 없어요']);
-  expect(c.SpreadsheetApp.getActive().getSheetByName('목자 알림').value(19, 1)).toBe('번호가 없는 2026년 목장: 가목장');
+  expect(c.SpreadsheetApp.getActive().getSheetByName('알림 채널').value(20, 1)).toBe('번호가 없는 2026년 목장: 가목장');
 });
 
 test('미제출 알림: 안 낸 목장의 번호 채널로만 가고, 낸 목장·연결 안 된 목장 채널에는 안 간다. 관리자 요약에 [알림 채널 없음] 표시', () => {
@@ -406,7 +408,7 @@ test('미제출 알림: 안 낸 목장의 번호 채널로만 가고, 낸 목장
   const c = ctxFor({ groups: MG, props, now: '2026-11-22', records: [{ date: '2026-11-22', gid: 'g01' }] });
   c.setupMokjaAlerts();
   const topics = JSON.parse(c.props.MOKJA_TOPICS);
-  const sh = c.SpreadsheetApp.getActive().getSheetByName('목자 알림');
+  const sh = c.SpreadsheetApp.getActive().getSheetByName('알림 채널');
   sh.getRange(5, 2).setValue('');                                            // 다목장(3번) 연결을 지움
   expect(c.remindUnsubmitted()).toBe('sent 2');
   const to = c.pushes.map(p => p.topic);
@@ -439,13 +441,96 @@ test('목자 알림 시험: 고른 번호 채널 하나에만, 잘못된 번호�
 test('1시간 업데이트: 목자 알림 탭이 있으면 연결 상태만 새로 확인하고, 없으면 만들지 않는다', () => {
   const ss = makeSpreadsheet();
   run(ss);
-  expect(ss.getSheetByName('목자 알림')).toBeNull();
+  expect(ss.getSheetByName('알림 채널')).toBeNull();
   const c = run(ss, records, { props: {} });
   c.setupMokjaAlerts();
   const topics = c.props.MOKJA_TOPICS;
-  ss.getSheetByName('목자 알림').getRange(4, 2).setValue('없는목장');
+  ss.getSheetByName('알림 채널').getRange(4, 2).setValue('없는목장');
   c.updateAttendanceSheet();
-  expect(ss.getSheetByName('목자 알림').value(4, 3)).toBe('앱에 이 이름의 2026년 목장이 없어요');
+  expect(ss.getSheetByName('알림 채널').value(4, 3)).toBe('앱에 이 이름의 2026년 목장이 없어요');
   expect(c.props.MOKJA_TOPICS).toBe(topics);
   expect(ss.sheets.slice(0, 3).map(s => s.name)).toEqual(['분기별통계', '새가족', '2026 출석현황']);   // 탭 순서 그대로
+});
+
+test('알림 채널 탭: 예전 "목자 알림" 탭은 이름만 "알림 채널"로 바뀌고 B열(목장 이름)은 그대로, 새가족팀 채널 줄이 생긴다', () => {
+  const ss = makeSpreadsheet(['목자 알림']);
+  const old = ss.getSheetByName('목자 알림');
+  old.getRange(3, 1, 2, 2).setValues([[1, '나 목장'], [2, '가목장']]);
+  const c = makeAppsScriptGlobals({ ss, groups: MG, password: false, props: {} }); vm.createContext(c); vm.runInContext(code, c);
+  c.setupMokjaAlerts();
+  expect(ss.getSheetByName('목자 알림')).toBeNull();
+  const sh = ss.getSheetByName('알림 채널');
+  expect(sh).toBe(old);
+  expect([sh.value(3, 2), sh.value(4, 2)]).toEqual(['나 목장', '가목장']);
+  const nf = c.props.NF_TOPIC;
+  expect(nf).toMatch(/^gangseo-nf-[0-9a-z]{12}$/);
+  expect([1, 2, 3, 4, 5].map(k => sh.value(18, k))).toEqual(['새가족팀', '새가족팀', '목자 체크 ↔ 새가족팀 체크 불일치 요약', nf, 'https://ntfy.sh/' + nf]);
+  c.setupMokjaAlerts();
+  expect(c.props.NF_TOPIC).toBe(nf);                                         // 다시 눌러도 그대로
+  expect(c.sendNfTest_()).toBe('새가족팀 채널로 시험 알림을 보냈어요.');
+  expect(c.pushes.at(-1).topic).toBe(nf);
+});
+
+/* 불일치 알림: 가목장(목자가 낸 기록) vs 새가족팀 체크 */
+const MM = [{ id: 'a', name: '가하늘', birthYear: 1996 }, { id: 'b', name: '나목원', birthYear: 1999 }, { id: 'c', name: '다은혜', birthYear: 2005 }, { id: 'd', name: '라목원', birthYear: 2000 }];
+const MG2 = [{ id: 'g01', name: '가목장', leader: '가목자', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나목원', mid: 'b' }, { name: '다은혜', mid: 'c' }] },
+  { id: 'g02', name: '라목장', leader: '라목자', order: 2, members: [{ name: '라목원', mid: 'd' }] }];
+const REC2 = [{ date: '2026-11-22', gid: 'g01', present: ['가하늘', '나목원'], worship: [], absent: ['다은혜'], ids: { 가하늘: 'a', 나목원: 'b', 다은혜: 'c' } },
+  { date: '2026-11-22', gid: 'g02', present: ['라목원'], worship: [], absent: [], ids: { 라목원: 'd' } }];
+function mmCtx(checked) {
+  const c = ctxFor({ groups: MG2, records: REC2, now: '2026-11-22', props: { REMIND_PUSH: 'fake-admin-topic' },
+    collections: { members: MM, welcome: checked ? [{ id: '2026-11-22', date: '2026-11-22', checked }] : [] } });
+  c.setupMokjaAlerts();
+  c.pushes.length = 0;
+  return c;
+}
+
+test('불일치 알림: 다른 목장의 목자 채널과 새가족팀 채널로 "000목장 (이름) 출석체크 확인 후 다시 반영해주세요." (양쪽 누락 모두)', () => {
+  const c = mmCtx({ a: { name: '가하늘' }, c: { name: '다은혜' }, d: { name: '라목원' } });
+  const topics = JSON.parse(c.props.MOKJA_TOPICS), nf = c.props.NF_TOPIC;
+  expect(c.remindMismatch()).toBe('mismatch 2');
+  expect(c.pushes.map(p => p.topic)).toEqual([topics[0], nf]);                // 가목장 채널 + 새가족팀 (라목장·관리자 채널엔 안 감)
+  expect(c.pushes[0].title).toBe('[청년부] 출석체크 확인 요청');
+  expect(c.pushes[0].message.split('\n')[0]).toBe('가목장 (다은혜, 나목원) 출석체크 확인 후 다시 반영해주세요.');
+  expect(c.pushes[1].message.split('\n')[0]).toBe('가목장 (다은혜, 나목원) 출석체크 확인 후 다시 반영해주세요.');
+  expect(c.pushes.map(p => p.message).join(' ')).not.toMatch(/010-|주소/);      // 연락처는 알림에 없음
+});
+
+test('불일치 알림: 목장 이름이 "목장"으로 안 끝나면 붙여 주고(정주은 → 정주은목장), 목장마다 한 줄씩 새가족팀에', () => {
+  const G = [{ ...MG2[0], name: '정주은' }, { ...MG2[1], name: '기상준', members: [{ name: '라목원', mid: 'd' }] }];
+  const recs = [REC2[0], { ...REC2[1], present: [], absent: ['라목원'] }];
+  const c = ctxFor({ groups: G, records: recs, now: '2026-11-22', props: {},
+    collections: { members: MM, welcome: [{ id: '2026-11-22', date: '2026-11-22', checked: { a: { name: '가하늘' }, b: { name: '나목원' }, d: { name: '라목원' } } }] } });
+  c.setupMokjaAlerts(); c.pushes.length = 0;
+  expect(c.remindMismatch()).toBe('mismatch 1');
+  expect(c.pushes[0].message.split('\n')[0]).toBe('기상준목장 (라목원) 출석체크 확인 후 다시 반영해주세요.');
+  const c2 = mmCtx({ a: { name: '가하늘' }, c: { name: '다은혜' } });
+  c2.SpreadsheetApp.getActive();
+  expect(c2.remindMismatch()).toBe('mismatch 3');                                // 가목장 2 + 라목장 1(새가족팀 쪽 누락)
+  const nfMsg = c2.pushes.find(p => p.topic === c2.props.NF_TOPIC).message.split('\n');
+  expect(nfMsg.slice(0, 2)).toEqual(['가목장 (다은혜, 나목원) 출석체크 확인 후 다시 반영해주세요.', '라목장 (라목원) 출석체크 확인 후 다시 반영해주세요.']);
+});
+
+test('불일치 알림: 15:30(미제출 알림과 함께)에 한 번, 17:30에 한 번 더 같은 문장으로. 고쳐서 맞으면 17:30엔 안 간다', () => {
+  const c = mmCtx({ a: { name: '가하늘' }, c: { name: '다은혜' }, d: { name: '라목원' } });
+  const topics = JSON.parse(c.props.MOKJA_TOPICS), nf = c.props.NF_TOPIC;
+  expect(c.remindUnsubmitted()).toBe('all-done');                              // 미제출은 없음
+  expect(c.pushes.map(p => p.topic)).toEqual([topics[0], nf]);
+  expect(c.pushes[0].message.split('\n')[0]).toBe('가목장 (다은혜, 나목원) 출석체크 확인 후 다시 반영해주세요.');
+  c.pushes.length = 0;
+  expect(c.remindMismatch()).toBe('mismatch 2');                                // 17:30 한 번 더
+  expect(c.pushes.map(p => p.topic)).toEqual([topics[0], nf]);
+  const ok = mmCtx({ a: { name: '가하늘' }, b: { name: '나목원' }, d: { name: '라목원' } });   // 그새 맞춰졌으면
+  expect(ok.remindMismatch()).toBe('match');
+  expect(ok.pushes.length).toBe(0);
+});
+
+test('불일치 알림: 새가족팀이 그날 아무도 체크 안 했거나 양쪽이 같거나 일요일이 아니면 보내지 않는다', () => {
+  let c = mmCtx(null);
+  expect(c.remindMismatch()).toBe('no-checks');
+  c = mmCtx({ a: { name: '가하늘' }, b: { name: '나목원' }, d: { name: '라목원' } });
+  expect(c.remindMismatch()).toBe('match');
+  expect(c.pushes.length).toBe(0);
+  c = ctxFor({ now: '2026-11-23' });
+  expect(c.remindMismatch()).toBe('not-sunday');
 });
