@@ -269,7 +269,7 @@ const pingSheet=()=>{if(!SHEET_SYNC_URL)return;clearTimeout(pingT);
 ['setGroup','delGroup','setAtt','addMember','setMember','setContact','checkIn','checkOut'].forEach(k=>{const f=store[k];store[k]=async(...a)=>{const r=await f(...a);pingSheet();return r}});
 
 /* ---------- 상태 ---------- */
-let groups=[],att={},loaded=false,role='',unG=null,members=[],unM=null,welcome=null,unW=null;
+let groups=[],att={},loaded=false,serverOk=false,role='',unG=null,members=[],unM=null,welcome=null,unW=null;
 let view='dashboard',open=new Set(),gid=ls.get('gid')||'',draft=null,editing=false,unAtt=null;
 const pad=n=>String(n).padStart(2,'0');
 /* ---------- 연도: 해마다 목장·목원이 바뀌어요. 목장은 연도별로 따로 두고, 지난 연도 기록은 고칠 수 없어요 ---------- */
@@ -307,7 +307,11 @@ const mLabel=m=>[m.birthYear?String(m.birthYear).slice(2)+'년생':'',m.hint||''
 let linkSel={};   // 명단 수정 중 고른 연결: 이름 → 교인 id ('' = 모름)
 const resolveMid=(name,prev)=>{if(name in linkSel)return linkSel[name]||undefined;const c=candidates(name);
   if(prev&&c.some(m=>m.id===prev))return prev;return c.length===1?c[0].id:undefined};
-const sorted=()=>groups.filter(g=>gYear(g)===curYear()).sort((a,b)=>(a.order??99)-(b.order??99)||String(a.name).localeCompare(b.name,'ko',{numeric:true}));
+/* 실수로 만든 빈 기본 목장 숨기기: 연도 표시가 없는 예전 목장(=2026)이 있는데 '2026_g01' 같은 빈 '1목장'이 또 생긴 경우.
+   이름·목자·명단이 모두 비어 있을 때만 숨겨요(이름을 바꾸거나 명단을 넣으면 다시 보여요) */
+const strayDefault=g=>/^\d{4}_g\d\d$/.test(g.id)&&/^\d+목장$/.test(String(g.name||''))&&!g.leader&&!(g.members||[]).length
+  &&groups.some(o=>!o.year&&gYear(o)===Number(g.year));
+const sorted=()=>groups.filter(g=>gYear(g)===curYear()&&!strayDefault(g)).sort((a,b)=>(a.order??99)-(b.order??99)||String(a.name).localeCompare(b.name,'ko',{numeric:true}));
 const errMsg=e=>e?.code==='permission-denied'?'권한이 없어요. 다시 로그인해 주세요':'저장 실패: 인터넷 연결을 확인해 주세요';
 
 /* ---------- 대시보드 ---------- */
@@ -374,11 +378,16 @@ function renderCheck(){
   const gs=sorted(),locked=!yearOpen(curYear());
   if(locked){box.innerHTML=`<div class="panel"><h2 style="margin-top:0">${curYear()}년은 지난 연도예요</h2>
     <p>지난 연도 출석과 명단은 기록을 지키기 위해 고칠 수 없어요. 대시보드에서 보기만 할 수 있어요.</p></div>`;return}
+  // 휴대폰에 저장된 옛 목록(비어 있을 수 있음)만 받은 상태에서는 '만들기'를 보여 주지 않아요. 서버 목록을 받은 뒤에만
+  if(!gs.length&&!serverOk){box.innerHTML='<div class="empty">불러오는 중…</div>';return}
   if(!gs.length){
     box.innerHTML=`<div class="empty"><p>${curYear()}년 목장이 아직 없어요.</p><div class="actions" style="justify-content:center">
       <button class="btn" id="make13">목장 13개 한 번에 만들기</button></div>
       <p class="note">${curYear()}년 목장 ‘1목장’~‘13목장’이 만들어져요. 지난 연도 목장과 기록은 그대로 남아요. 이름·목자·명단은 각 목장에서 ‘명단 수정’으로 바꾸면 돼요.</p></div>`;
-    $('#make13').onclick=async e=>{e.target.disabled=true;try{const Y=curYear();for(let i=1;i<=13;i++){const id=Y+'_g'+pad(i);await store.setGroup(id,{id,year:Y,name:i+'목장',leader:'',members:[],order:i})}toast('목장 13개를 만들었어요')}catch(err){toast(errMsg(err));e.target.disabled=false}};
+    $('#make13').onclick=async e=>{
+      if(!await askYesNo(`${curYear()}년 목장 13개를 새로 만들까요?`,'올해 목장이 정말 없을 때만 눌러 주세요'))return;
+      if(sorted().length||!serverOk){toast('이미 목장이 있어요');render();return}   // 그사이 목록이 들어왔으면 만들지 않아요
+      e.target.disabled=true;try{const Y=curYear();for(let i=1;i<=13;i++){const id=Y+'_g'+pad(i);await store.setGroup(id,{id,year:Y,name:i+'목장',leader:'',members:[],order:i})}toast('목장 13개를 만들었어요')}catch(err){toast(errMsg(err));e.target.disabled=false}};
     return;
   }
   if(!gs.find(g=>g.id===gid))gid=gs[0].id;
@@ -624,11 +633,11 @@ function subWelcome(){unW&&unW();unW=null;welcome=null;if(!role)return;unW=store
 function subAtt(){subWelcome();unAtt&&unAtt();unAtt=null;att={};if(!role)return;unAtt=store.onAtt(date,list=>{att={};list.forEach(x=>att[x.gid]=x);render()},()=>netWarn('연결이 끊겼어요. 새로고침해 주세요.'))}
 let timer=null;
 function subAll(){
-  unG&&unG();unG=null;groups=[];loaded=false;clearTimeout(timer);
+  unG&&unG();unG=null;groups=[];loaded=false;serverOk=false;clearTimeout(timer);
   unM&&unM();unM=null;members=[];
   if(!role){subAtt();return}
   timer=setTimeout(()=>{if(!loaded)netWarn('데이터를 불러오지 못하고 있어요. 인터넷 연결을 확인해 주세요.')},10000);
-  unG=store.onGroups((list,cache)=>{clearTimeout(timer);loaded=true;groups=list;if(!cache)netWarn('');render()},
+  unG=store.onGroups((list,cache)=>{clearTimeout(timer);loaded=true;if(!cache)serverOk=true;groups=list;if(!cache)netWarn('');render()},
     ()=>{clearTimeout(timer);loaded=true;netWarn('연결이 끊겼어요. 새로고침해 주세요.');render()});
   subAtt();
   unM&&unM();unM=store.onMembers(list=>{members=list;render()},()=>{});
