@@ -534,3 +534,14 @@ test('불일치 알림: 새가족팀이 그날 아무도 체크 안 했거나 �
   c = ctxFor({ now: '2026-11-23' });
   expect(c.remindMismatch()).toBe('not-sunday');
 });
+
+test('실수로 생긴 빈 "1목장"~"13목장"은 시트·알림 채널·미제출 알림에서 빠진다 (예전 2026 목장이 있을 때)', () => {
+  const stray = []; for (let i = 1; i <= 13; i++) stray.push({ id: '2026_g' + String(i).padStart(2, '0'), year: 2026, name: i + '목장', leader: '', members: [], order: i });
+  const keep = { id: '2026_g14', year: 2026, name: '14목장', leader: '새목자', members: [], order: 14 };   // 목자가 있으면 진짜 목장
+  const c = ctxFor({ groups: [...MG, ...stray, keep], props: { REMIND_PUSH: 'fake-admin-topic' }, now: '2026-11-22', records: [] });
+  c.setupMokjaAlerts();
+  const names = [...Array(15).keys()].map(i => c.SpreadsheetApp.getActive().getSheetByName('알림 채널').value(3 + i, 2)).filter(Boolean);
+  expect(names).toEqual(['가목장', '나 목장', '다목장', '14목장']);
+  expect(c.remindUnsubmitted()).toBe('sent 4');
+  expect(c.pushes.at(-1).message).not.toMatch(/(^|[ ,])1목장/);
+});

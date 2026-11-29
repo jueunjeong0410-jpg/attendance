@@ -282,7 +282,16 @@ function listDocs_(p, auth, collection) {
     });
     pageToken = body.nextPageToken || '';
   } while (pageToken);
-  return out;
+  return collection === 'groups' ? dropStrayGroups_(out) : out;
+}
+/* 실수로 만든 빈 기본 목장('2026_g01' 같은 빈 '1목장'~'13목장')은 시트·알림에서 빼요 (앱과 같은 규칙).
+ * 연도 표시가 없는 예전 목장이 같은 해에 있을 때, 이름이 'N목장'이고 목자·명단이 모두 비어 있을 때만. */
+function dropStrayGroups_(groups) {
+  return groups.filter(function (g) {
+    var stray = /^\d{4}_g\d\d$/.test(String(g.id || '')) && /^\d+목장$/.test(String(g.name || '')) && !g.leader && !(g.members || []).length
+      && groups.some(function (o) { return !o.year && groupYear(o) === Number(g.year); });
+    return !stray;
+  });
 }
 
 // Firestore가 주는 {stringValue: ...} 형식을 보통 값으로 바꿔요
