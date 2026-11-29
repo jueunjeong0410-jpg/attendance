@@ -53,6 +53,23 @@ h2{font-size:18px;margin:26px 0 10px;font-weight:900}
 .row{border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .row>button{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;width:100%;padding:14px 16px;cursor:pointer}
 .row>button:focus-visible{outline:3px solid var(--wheat)}
+/* 목자 체크 ↔ 새가족팀 체크 불일치: 빨간 테두리가 깜빡여요 (동작 줄이기 설정이면 깜빡임 없이 테두리만) */
+.row.mis{border:2px solid var(--red);animation:misBlink 1.1s ease-in-out infinite}
+@keyframes misBlink{50%{border-color:transparent;box-shadow:0 0 0 3px light-dark(#fbe3dc,#4a2219)}}
+@media (prefers-reduced-motion:reduce){.row.mis{animation:none}}
+.badge.mis{background:var(--red);color:#fff}
+/* 새가족 페이지 위쪽 2칸 메뉴 (출석 체크 / 대조) */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--panel);border-radius:12px;padding:4px;margin:0 0 14px}
+.seg button{all:unset;box-sizing:border-box;text-align:center;min-height:44px;border-radius:9px;font-weight:700;font-size:15px;color:var(--mute);cursor:pointer}
+.seg button[aria-selected="true"]{background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.seg button:focus-visible{outline:3px solid var(--wheat)}
+.seg .badge{margin-left:4px}
+.tally.recon{grid-template-columns:1fr}
+/* 출석 취소 확인 창 */
+.cfm{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:20;padding:20px}
+.cfm>div{background:var(--bg);color:var(--ink);border-radius:16px;padding:20px;max-width:320px;width:100%;text-align:center}
+.cfm p{margin:0 0 6px;font-size:17px;font-weight:700}
+.cfm .actions{justify-content:center;margin-top:14px}
 .rname{font-weight:700}
 .rname small{font-weight:400;color:var(--mute);font-size:13px;margin-left:6px}
 .rnum{font-weight:900;font-size:20px;white-space:nowrap;text-align:right}
@@ -302,15 +319,20 @@ function stats(g){
 }
 function renderDash(){
   const gs=sorted();let P=0,T=0,N=0,G=0,S=0,M=0;
-  $('#rows').innerHTML=gs.map(g=>{const s=stats(g);P+=s.came;M+=s.present.length;T+=s.total;N+=s.newP.length;G+=s.guestN;S+=s.sub?1:0;
+  // 불일치(목자 쪽 누락·새가족팀 쪽 누락)는 새가족팀이 그날 체크를 했을 때만 따져요
+  const W0=Object.keys(checked()).length,R0=W0?reconcile(gs,att,checked(),members):null,mis={};
+  if(R0)[['s',R0.shepMiss],['n',R0.nfMiss]].forEach(([k,l])=>l.forEach(x=>{const o=mis[x.g.id]=mis[x.g.id]||{s:[],n:[]};o[k].push(x.name)}));
+  $('#rows').innerHTML=gs.map(g=>{const s=stats(g),mm=mis[g.id],mn=mm?mm.s.length+mm.n.length:0;P+=s.came;M+=s.present.length;T+=s.total;N+=s.newP.length;G+=s.guestN;S+=s.sub?1:0;
     const pct=s.total?Math.round(s.came/s.total*100):0,isOpen=open.has(g.id);
     const when=s.a?.submittedAt?new Date(s.a.submittedAt).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
     const chip=(n,c='')=>`<span class="chip ${c}">${esc(n)}</span>`;
-    return `<div class="row"><button data-open="${esc(g.id)}" aria-expanded="${isOpen}">
-      <span class="rname">${esc(g.name)}<small>목자 ${esc(g.leader||'-')}</small>${s.sub?'<span class="badge ok">제출</span>':'<span class="badge no">미제출</span>'}</span>
+    return `<div class="row${mn?' mis':''}"><button data-open="${esc(g.id)}" aria-expanded="${isOpen}">
+      <span class="rname">${esc(g.name)}<small>목자 ${esc(g.leader||'-')}</small>${s.sub?'<span class="badge ok">제출</span>':'<span class="badge no">미제출</span>'}${mn?`<span class="badge mis">불일치 ${mn}명</span>`:''}</span>
       <span class="rnum">${s.sub?s.came:'–'}<small> / ${s.total}명</small></span>
       <span class="bar"><i style="width:${pct}%"></i></span></button>
-      ${!isOpen?'':`<div class="detail">${s.sub?`
+      ${!isOpen?'':`<div class="detail">${mn?`<h3 style="color:var(--red)">목자 체크 ↔ 새가족팀 체크 불일치 ${mn}명</h3>
+        ${mm.s.length?`<p class="note">목자 쪽 누락: 새가족팀은 출석으로 체크했는데 목자는 결석으로 냈어요.</p><div class="chips">${mm.s.map(n=>chip(n,'n')).join('')}</div>`:''}
+        ${mm.n.length?`<p class="note">새가족팀 쪽 누락: 목자는 출석으로 냈는데 새가족팀 체크에는 없어요.</p><div class="chips">${mm.n.map(n=>chip(n,'w')).join('')}</div>`:''}`:''}${s.sub?`
         <h3>출석 ${s.came}명 · 목장모임까지 O ${s.present.length}명</h3><div class="chips">${s.present.map(n=>s.newP.includes(n)?chip(n+' · 새가족','p n'):chip(n,'p')).join('')||'<span class="note">없음</span>'}</div>
         ${s.worship.length?`<h3>예배만 △ ${s.worship.length}명</h3><div class="chips">${s.worship.map(n=>chip(n+(s.newP.includes(n)?' · 새가족':''),'w')).join('')}</div>`:''}
         <h3>결석 ${s.absent.length}명</h3><div class="chips">${s.absent.map(n=>chip(n)).join('')||'<span class="note">없음</span>'}</div>
@@ -322,7 +344,7 @@ function renderDash(){
   $('#memos').innerHTML=memos.map(g=>`<div class="memo"><b>${esc(g.name)}</b><span class="note"> 목자 ${esc(g.leader||'-')}</span><p>${esc(att[g.id].note)}</p></div>`).join('')
     ||'<div class="empty">이번 주에 남긴 메모가 없어요.</div>';
   // 큰 숫자 = 공식 출석: 목자 체크(O·△)와 새가족팀 체크 중 한 곳이라도 체크한 사람
-  const W=Object.keys(checked()).length,O=W?reconcile(gs,att,checked(),members).official:P;
+  const W=W0,O=R0?R0.official:P;
   $('#tTotal').innerHTML=`${O}<span> / ${T}명</span>`;
   const r=T?Math.min(100,Math.round(O/T*100)):0;$('#tRate').textContent=`출석률 ${r}% · ${date.replace(/-/g,'.')} 주일`+(W?` · 목자 체크 ${P} · 새가족팀 체크 ${W}`:'');$('#tMeter').style.width=r+'%';
   $('#kSub').textContent=`${S} / ${gs.length}`;$('#kGroup').textContent=M+'명';$('#kNew').textContent=N+'명';$('#kGuest').textContent=G+'명';
@@ -436,9 +458,10 @@ function drawRecon(){const el=$('#wRecon');if(!el)return;
   const R=reconcile(sorted(),att,checked(),members),chip=(x,c='')=>`<span class="chip ${c}">${esc(x.name)}${x.g?` <small>${esc(x.g.name)}</small>`:''}</span>`;
   const sec=(title,list,c,help)=>list.length?`<h3>${title} ${list.length}명</h3>${help?`<p class="note">${help}</p>`:''}<div class="chips">${list.map(x=>chip(x,c)).join('')}</div>`:'';
   const byG={};[...R.shepMiss,...R.nfMiss].forEach(x=>{byG[x.g.name]=(byG[x.g.name]||0)+1});
-  el.innerHTML=`<div class="tally recon"><div><div class="big">${R.official}<span>명</span></div><div class="note">공식 출석 · 한 곳이라도 체크한 사람</div></div>
-    <div class="kpis"><div class="kpi"><span>양쪽 일치</span><b>${R.both.length}명</b></div>
-    <div class="kpi"><span>목자 쪽 누락</span><b>${R.shepMiss.length}명</b></div>
+  const W=Object.keys(checked()).length,mn=W?R.shepMiss.length+R.nfMiss.length:0,bd=$('#wMisN');
+  if(bd){bd.hidden=!mn;bd.textContent=mn}
+  el.innerHTML=`<div class="tally recon">
+    <div class="kpis"><div class="kpi"><span>목자 쪽 누락</span><b>${R.shepMiss.length}명</b></div>
     <div class="kpi"><span>새가족팀 쪽 누락</span><b>${R.nfMiss.length}명</b></div>
     <div class="kpi"><span>목장 없음</span><b>${R.noGroup.length}명</b></div></div></div>
     ${Object.keys(byG).length?`<p class="note">불일치 목장: ${Object.entries(byG).map(([n,c])=>`${esc(n)} ${c}명`).join(' · ')}</p>`:''}
@@ -465,7 +488,7 @@ async function alertNewcomer(label,reg){
 }
 
 /* ---------- 새가족팀: 이름 검색 출석, 연락처, 새가족 등록 ---------- */
-let wq='',wOpen='',wReg=false;const cCache={};
+let wq='',wOpen='',wReg=false,wSub='check';const cCache={};
 const memberIdFor=(name,birth)=>'m_'+birth.replace(/-/g,'')+'_'+name.replace(/[\/\s]+/g,'');   // 시트 가져오기와 같은 규칙
 const fmtPhone=v=>{let d=String(v||'').replace(/\D/g,'');if(d.length===10&&d[0]==='1')d='0'+d;
   return d.length===11?d.slice(0,3)+'-'+d.slice(3,7)+'-'+d.slice(7):d.length===10?d.slice(0,3)+'-'+d.slice(3,6)+'-'+d.slice(6):''};
@@ -478,15 +501,23 @@ function renderWelcome(){
   if(role!=='nf'){box.innerHTML=`<div class="panel"><h2 style="margin-top:0">새가족팀 전용이에요</h2><p>새가족팀 비밀번호로 들어와야 볼 수 있어요.</p></div>`;return}
   if(typing('#v-welcome')&&box.querySelector('#ws')){drawWResults();drawWChecked();drawRecon();return}
   const open=yearOpen(curYear()),n=Object.keys(checked()).length;
-  box.innerHTML=`<div class="ghead"><h2>새가족팀 출석 <span class="note">${date.replace(/-/g,'.')} 주일 · <b id="wN">${n}</b>명</span></h2>
+  box.innerHTML=`<div class="seg" role="tablist" aria-label="새가족 페이지">
+      <button role="tab" id="wTabC" data-wsub="check" aria-controls="wPaneC" aria-selected="${wSub==='check'}">출석 체크</button>
+      <button role="tab" id="wTabR" data-wsub="recon" aria-controls="wPaneR" aria-selected="${wSub==='recon'}">대조<span class="badge mis" id="wMisN" hidden></span></button></div>
+    <div id="wPaneC" role="tabpanel" aria-labelledby="wTabC" ${wSub==='check'?'':'hidden'}>
+    <div class="ghead"><h2>새가족팀 출석 <span class="note">${date.replace(/-/g,'.')} 주일 · <b id="wN">${n}</b>명</span></h2>
     ${open?'<button class="btn sm" id="wRegBtn">+ 새가족 등록</button>':''}</div>
     ${!open?'<p class="note">지난 연도 기록은 고칠 수 없어요. 보기만 할 수 있어요.</p>':!recOpen(date)?`<p class="lockmsg">한 달이 지난 날짜라 출석 체크는 고칠 수 없어요. ${oldestEditable().replace(/-/g,'.')} 이후만 돼요.</p>`:''}
     <div id="wRegBox"></div>
     <div class="field"><label for="ws">이름 검색</label><input type="search" id="ws" placeholder="이름 두세 글자" autocomplete="off" value="${esc(wq)}"></div>
     <div id="wRes" class="wlist"></div>
     <h3>오늘 출석 체크한 사람</h3><div id="wChk" class="wlist"></div>
-    <div id="wCard"></div>
-    <h2>대조 · 새가족팀 체크 ↔ 목자 체크</h2><div id="wRecon"></div>`;
+    <div id="wCard"></div></div>
+    <div id="wPaneR" role="tabpanel" aria-labelledby="wTabR" ${wSub==='recon'?'':'hidden'}>
+    <h2 style="margin-top:0">대조 · 새가족팀 체크 ↔ 목자 체크</h2><div id="wRecon"></div></div>`;
+  box.querySelectorAll('[data-wsub]').forEach(b=>b.onclick=()=>{wSub=b.dataset.wsub;
+    box.querySelectorAll('[data-wsub]').forEach(x=>x.setAttribute('aria-selected',String(x===b)));
+    $('#wPaneC').hidden=wSub!=='check';$('#wPaneR').hidden=wSub!=='recon'});
   $('#ws').oninput=e=>{wq=e.target.value;drawWResults()};
   if(open)$('#wRegBtn').onclick=()=>{wReg=!wReg;drawWReg()};
   drawWReg();drawWResults();drawWChecked();drawWCard();drawRecon();
@@ -494,10 +525,19 @@ function renderWelcome(){
 const wRow=(m,on)=>`<div class="wr"><button class="wname" data-card="${esc(m.id)}"><b>${esc(L(m))}</b> <span class="note">${esc(mLabel(m))}${(m.status||'active')!=='active'?' · '+({break:'쉬는 중',left:'떠남'}[m.status]):''}</span></button>
   ${yearOpen(curYear())&&recOpen(date)?`<button class="btn sm ${on?'ghost':''}" data-chk="${esc(m.id)}" aria-pressed="${on}">${on?'✓ 출석 취소':'출석'}</button>`:on?'<span class="badge ok">출석</span>':''}</div>`;
 function bindW(el){
-  el.querySelectorAll('[data-chk]').forEach(b=>b.onclick=async()=>{const id=b.dataset.chk,m=members.find(x=>x.id===id),on=!!checked()[id];b.disabled=true;
+  el.querySelectorAll('[data-chk]').forEach(b=>b.onclick=async()=>{const id=b.dataset.chk,m=members.find(x=>x.id===id),on=!!checked()[id];
+    if(on&&!await askYesNo('정말 취소하시겠습니까?',`${m?L(m):(checked()[id]?.name||'')} 출석`))return;   // 잘못 누른 경우를 막아요
+    b.disabled=true;
     try{on?await store.checkOut(date,id):await store.checkIn(date,id,m?L(m):'');toast(on?`${m?L(m):''} 출석 취소`:`${m?L(m):''} 출석`)}catch(e){toast(errMsg(e));b.disabled=false}});
   el.querySelectorAll('[data-card]').forEach(b=>b.onclick=()=>{wOpen=wOpen===b.dataset.card?'':b.dataset.card;drawWCard()});
 }
+/* 네/아니오 확인 창: '네'를 눌렀을 때만 true. 기본 선택은 '아니오'(엔터를 눌러도 취소되지 않게) */
+function askYesNo(q,sub){return new Promise(res=>{const d=document.createElement('div');d.className='cfm';
+  d.innerHTML=`<div role="alertdialog" aria-modal="true" aria-labelledby="cfmQ"><p id="cfmQ">${esc(q)}</p>${sub?`<span class="note">${esc(sub)}</span>`:''}
+    <div class="actions"><button class="btn danger" id="cfmY">네</button><button class="btn ghost" id="cfmN">아니오</button></div></div>`;
+  const done=v=>{d.remove();document.removeEventListener('keydown',key);res(v)},key=e=>{if(e.key==='Escape')done(false)};
+  d.querySelector('#cfmY').onclick=()=>done(true);d.querySelector('#cfmN').onclick=()=>done(false);
+  d.onclick=e=>{if(e.target===d)done(false)};document.addEventListener('keydown',key);document.body.appendChild(d);d.querySelector('#cfmN').focus()})}
 function drawWResults(){const el=$('#wRes');if(!el)return;const q=wq.trim();
   if(!q){el.innerHTML='';return}
   const hit=members.filter(m=>m.name.includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'ko')).slice(0,30);
