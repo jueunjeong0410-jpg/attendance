@@ -16,6 +16,7 @@ async function setupGroups(page) {
   await login(page, EDIT_PW);
   await page.goto('/#check');
   await page.click('#make13');
+  await page.click('#cfmY');                                                 // '정말 만들까요?' → 네
   await expect(page.locator('.gp')).toHaveCount(13);
 }
 async function fillRoster(page, names) {
@@ -240,6 +241,7 @@ test('연도가 바뀌면 목장을 새로 만들고, 지난 연도 목장·기�
   await expect(page.locator('#date')).toHaveValue('2027-01-03');
   await expect(page.locator('#make13')).toBeVisible();                      // 2027년 목장은 아직 없음
   await page.click('#make13');
+  await page.click('#cfmY');                                                 // '정말 만들까요?' → 네
   await expect(page.locator('.gp')).toHaveCount(13);
   await page.click('#edit');
   await page.fill('#en', '테스트 목장');                                     // 같은 이름으로 바꿔도
@@ -377,6 +379,7 @@ test('명단 수정: 교인 명단과 연결되고, 동명이인은 목자가 �
   await login(page, EDIT_PW);
   await page.goto('/#check');
   await page.click('#make13');
+  await page.click('#cfmY');                                                 // '정말 만들까요?' → 네
   await page.click('#edit');
   await page.fill('#em', '가하늘\n다은혜\n없는사람');
   await expect(page.locator('.lk.ok')).toContainText('가하늘');
@@ -652,6 +655,52 @@ test('새가족팀 출석 취소: "정말 취소하시겠습니까?"에서 아�
   await expect(page.locator('#wN')).toHaveText('0');
 });
 
+/* ---------- 실수로 만든 빈 '1목장'~'13목장' 막기·숨기기 ---------- */
+test('목장 13개 만들기: "정말 만들까요?"에서 아니오면 아무것도 안 만든다', async ({ page }) => {
+  await page.goto('/');
+  await login(page, EDIT_PW);
+  await page.goto('/#check');
+  await page.click('#make13');
+  await expect(page.locator('.cfm')).toContainText('목장 13개를 새로 만들까요?');
+  await page.click('#cfmN');
+  await expect(page.locator('.gp')).toHaveCount(0);
+  await expect(page.locator('#make13')).toBeVisible();
+});
+
+const LEG = { g01: { id: 'g01', name: '정주은', leader: '정주은', order: 1, members: [{ name: '가하늘' }] },
+  g02: { id: 'g02', name: '기상준', leader: '기상준', order: 2, members: [{ name: '나목원' }] } };
+const strayGroups = () => { const o = { ...LEG }; for (let i = 1; i <= 13; i++) { const id = '2026_g' + String(i).padStart(2, '0'); o[id] = { id, year: 2026, name: i + '목장', leader: '', members: [], order: i }; } return o; };
+
+test('실수로 생긴 빈 "1목장"~"13목장"(예전 2026 목장이 있을 때)은 출석체크·대시보드에 안 보인다', async ({ page }) => {
+  await seed(page, { groups: strayGroups() });
+  await login(page, EDIT_PW);
+  await page.goto('/#check');
+  await expect(page.locator('.gp')).toHaveText(['정주은정주은', '기상준기상준']);   // 목장 이름 + 목자
+  await page.goto('/#dashboard');
+  await expect(page.locator('#rows .row')).toHaveCount(2);
+  await expect(page.locator('#rows')).not.toContainText('1목장');
+});
+
+test('빈 기본 목장도 이름·목자·명단 중 하나라도 있으면 보이고, 예전 목장이 없는 해(새해 첫 만들기)는 모두 보인다', async ({ page }) => {
+  const g = strayGroups();
+  g['2026_g03'] = { ...g['2026_g03'], members: [{ name: '다은혜' }] };   // 명단이 있으면 보임
+  g['2026_g04'] = { ...g['2026_g04'], name: '새목자' };                   // 이름을 바꾸면 보임
+  await seed(page, { groups: g });
+  await login(page, EDIT_PW);
+  await page.goto('/#check');
+  await expect(page.locator('.gp')).toHaveText(['정주은정주은', '기상준기상준', '3목장', '새목자']);
+});
+
+test('새해(2027) 처음 만든 "1목장"~"13목장"은 숨기지 않는다', async ({ page }) => {
+  const g = {}; for (let i = 1; i <= 13; i++) { const id = '2027_g' + String(i).padStart(2, '0'); g[id] = { id, year: 2027, name: i + '목장', leader: '', members: [], order: i }; }
+  await page.clock.install({ time: new Date('2027-01-03T10:00:00+09:00') });
+  await seed(page, { groups: { ...LEG, ...g } });
+  await login(page, EDIT_PW);
+  await page.goto('/#check');
+  await expect(page.locator('#date')).toHaveValue('2027-01-03');
+  await expect(page.locator('.gp')).toHaveCount(13);
+});
+
 /* ---------- 보고 탭 없음 · 미래 날짜 막기 ---------- */
 test('웹앱에는 보고 탭이 없다 (분기 통계는 구글 시트에서)', async ({ page }) => {
   await page.goto('/');
@@ -740,6 +789,7 @@ test('동명이인 표시: 이름 뒤에 생년 두 자리 (새가족 검색·�
   await login(page, EDIT_PW);
   await page.goto('/#check');
   await page.click('#make13');
+  await page.click('#cfmY');                                                 // '정말 만들까요?' → 네
   await page.click('#edit');
   await page.fill('#em', '다은혜01');
   await expect(page.locator('.lk.ok')).toContainText('다은혜01');
