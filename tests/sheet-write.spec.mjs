@@ -347,7 +347,7 @@ test('푸시: ntfy가 429(너무 많음)면 쉬었다가 4번까지, 그래도 �
   expect(c.testAlerts()).toContain('실패가 있어요');                            // 둘 다 안 되면 실패로 알림
 });
 
-test('출석현황 탭: 현장 출석(새가족팀·출결버스)은 "출", 목자 O·△가 먼저, 목장 없는 출석자는 "목장 미배정" 줄, 총 참석은 합집합', () => {
+test('출석현황 탭: 현장 출석(새가족팀·출결버스)은 "출", 목자 O·△가 먼저, 목장 없는 출석자는 "기타" 줄, 총 참석은 합집합', () => {
   const ss = makeSpreadsheet();
   const gs = [{ id: 'g01', name: '가목장', order: 1, members: [{ name: '가목자', mid: 'm1' }, { name: '나하늘', mid: 'm2' }, { name: '다소망' }] }];
   const rs = [{ date: '2026-11-22', gid: 'g01', groupName: '가목장', present: ['가목자'], worship: [], absent: ['나하늘', '다소망'], guests: [] }];
@@ -363,8 +363,31 @@ test('출석현황 탭: 현장 출석(새가족팀·출결버스)은 "출", 목�
   expect([at(rowOf('가목자'), c15), at(rowOf('가목자'), c22)]).toEqual(['출', 'O']);     // 목자 기록 없던 주는 '출', 있으면 O
   expect(at(rowOf('나하늘'), c22)).toBe('출');                                            // 목자 X여도 현장 출석이면 '출'
   expect([at(rowOf('다소망'), c15), at(rowOf('다소망'), c22)]).toEqual(['출', 'X']);      // 하나뿐인 이름은 자동 연결
-  expect(sh.value(rowOf('라목장없음'), 1)).toBe('목장 미배정');
+  expect(sh.value(rowOf('라목장없음'), 1)).toBe('기타');
   expect([at(3, c15), at(3, c22)]).toEqual([3, 2]);                                       // 총 참석 = 합집합
+});
+
+test('출석현황 탭: 목장 열 "기타"에 출석 기록이 없어도 어느 목장에도 없는 교인이 모두 들어간다 (떠남 제외, 동명이인은 생년, 지난 연도 표는 그대로)', () => {
+  const ss = makeSpreadsheet();
+  const gs = [{ id: 'g01', name: '가목장', order: 1, members: [{ name: '가목자', mid: 'm1' }, { name: '나하늘' }] },
+    { id: '2025_g01', year: 2025, name: '옛목장', order: 1, members: [{ name: '옛목원', mid: 'm8' }] }];
+  const rs = [{ date: '2026-11-22', gid: 'g01', groupName: '가목장', present: ['가목자'], worship: [], absent: ['나하늘'], guests: [] },
+    { date: '2025-12-28', gid: '2025_g01', groupName: '옛목장', present: ['옛목원'], worship: [], absent: [], guests: [] }];
+  const wel = [{ id: '2026-11-22', date: '2026-11-22', checked: { m9: { name: '사출석' } } }];
+  const ms = [{ id: 'm1', name: '가목자' }, { id: 'm2', name: '나하늘' }, { id: 'm9', name: '사출석' },
+    { id: 'm3', name: '하기록없음' }, { id: 'm4', name: '마쉬는중', status: 'break' }, { id: 'm5', name: '바떠남', status: 'left' },
+    { id: 'm6', name: '김가은', birthYear: 2001 }, { id: 'm7', name: '김가은', birthYear: 2005 }, { id: 'm8', name: '옛목원' }];
+  run(ss, rs, { groups: gs, collections: { welcome: wel, members: ms } });
+  const sh = ss.getSheetByName('2026 출석현황');
+  const rows = []; for (let r = 5; r < 30; r++) if (sh.value(r, 2)) rows.push([sh.value(r, 1), sh.value(r, 2)]);
+  const etc = rows.filter(r => r[0] === '기타').map(r => r[1]);
+  expect(etc).toEqual(['김가은01', '김가은05', '마쉬는중', '사출석', '옛목원', '하기록없음']);   // 가나다순, 2026 목장에 없는 사람 모두
+  expect(etc).not.toContain('바떠남');                                                // 떠난 사람은 빼요
+  expect(rows.filter(r => r[1] === '가목자' || r[1] === '나하늘').map(r => r[0])).toEqual(['가목장', '가목장']);   // 목장에 있는 사람은 '기타'에 또 안 나옴
+  expect(rows.map(r => r[0])).not.toContain('목장 미배정');
+  const old = ss.getSheetByName('2025 출석현황');                                    // 지난 연도 표에는 명단 전체를 넣지 않아요
+  const oldNames = []; for (let r = 5; r < 30; r++) if (old.value(r, 2)) oldNames.push(old.value(r, 2));
+  expect(oldNames).toEqual(['옛목원']);
 });
 
 /* ---------- 알림 채널 (목장 1~15번 + 새가족팀, '알림 채널' 탭) ---------- */

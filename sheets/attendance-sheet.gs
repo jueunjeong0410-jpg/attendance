@@ -86,7 +86,8 @@ function updateAttendanceSheet() {
     // 목장은 해마다 새로 짜요. 그 해 목장만 쓰고, 다른 해 목장 이름은 기록에 남은 이름 그대로 둬요
     var yearGroups = groups.filter(function (g) { return groupYear(g) === y; });
     var yearWelcomes = welcomes.filter(function (w) { return String(w.date || '').slice(0, 4) === String(y); });
-    var sh = writeSheet_(buildGrid(yearGroups, yearRecords, y + '년 청년부 출석', yearWelcomes, members), sheetNameForYear(y));
+    // 올해 표에만 '기타' 줄에 목장 없는 교인 명단 전체를 넣어요(지난 연도 표는 그해 기록 그대로)
+    var sh = writeSheet_(buildGrid(yearGroups, yearRecords, y + '년 청년부 출석', yearWelcomes, members, y === thisYear), sheetNameForYear(y));
     ss.setActiveSheet(sh); ss.moveActiveSheet(Math.min(i + 1 + front, ss.getSheets().length));   // 분기별통계·새가족 다음, 최신 연도부터
   });
 }
@@ -323,8 +324,9 @@ function sundaysOfMonth_(ym) {
   return out;
 }
 
-// welcomes(선택): 새가족팀·출결버스 출석 체크, members(선택): 교인 명단 → '출'(현장 출석) 표시와 목장 미배정 출석자 줄
-function buildGrid(groups, records, title, welcomes, members) {
+// welcomes(선택): 새가족팀·출결버스 출석 체크, members(선택): 교인 명단 → '출'(현장 출석) 표시와 '기타' 줄
+// withRoster(선택): true면 '기타' 줄에 출석 기록이 없어도 어느 목장에도 없는 교인(떠남 제외)을 모두 넣어요
+function buildGrid(groups, records, title, welcomes, members, withRoster) {
   welcomes = welcomes || [];
   var uniq = members ? uniqueNames(members) : {};
   var welBy = {};
@@ -367,7 +369,7 @@ function buildGrid(groups, records, title, welcomes, members) {
   records.forEach(function (r) {
     if (r.gid && !seenGroup[r.gid]) addGroup(r.gid, r.groupName || '이름 없는 목장', []);
   });
-  // 현장 출석(새가족팀·출결버스)은 했는데 어느 목장 줄에도 없는 사람 → '목장 미배정' 줄로
+  // 어느 목장 줄에도 없는 사람 → 목장 열 '기타' 줄로 (현장 출석한 사람 + withRoster면 목장 없는 교인 모두)
   var rowMid = {};
   rows.forEach(function (row) { if (row.mid) rowMid[row.mid] = true; });
   var extra = {}, extraOrder = [];
@@ -377,8 +379,15 @@ function buildGrid(groups, records, title, welcomes, members) {
       extra[id] = welBy[d][id].name || id; extraOrder.push(id);
     });
   });
+  if (withRoster && members) {
+    var dups = dupNameSet(members);
+    members.forEach(function (m) {
+      if (!m.id || rowMid[m.id] || extra[m.id] || (m.status || 'active') === 'left') return;
+      extra[m.id] = nameLabel(m, dups); extraOrder.push(m.id);
+    });
+  }
   extraOrder.sort(function (a, b) { return String(extra[a]).localeCompare(String(extra[b]), 'ko'); })
-    .forEach(function (id) { rows.push({ gid: '_none', group: '목장 미배정', name: extra[id], mid: id }); });
+    .forEach(function (id) { rows.push({ gid: '_none', group: '기타', name: extra[id], mid: id }); });
 
   // 열: 기록이 있는 달마다 그 달의 주일 + (주일이 아닌 날 기록), 마지막 기록 날짜까지
   var months = {};
