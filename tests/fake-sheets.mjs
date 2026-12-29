@@ -137,9 +137,11 @@ export function makeAppsScriptGlobals({ ss, groups = [], records = [], collectio
           g.ntfyCalls = (g.ntfyCalls || 0) + 1;
           if (g.ntfy429 > 0) { g.ntfy429--; return { getResponseCode: () => 429, getContentText: () => '{}' }; }
           g.pushes.push({ ...JSON.parse(opt.payload), auth: opt.headers && opt.headers.Authorization }); return ok({ id: 'x' }); }
-        if (url.includes('googleusercontent.com/')) {                       // 메인 사진 칸의 그림 (가짜 그림)
+        if (url.includes('googleusercontent.com/') || url.includes('docs.google.com/sheets-images/')) {   // 메인 사진 칸의 그림 (가짜 그림)
           g.imageFetches = (g.imageFetches || []).concat([url]);
           if (url.includes('broken')) return { getResponseCode: () => 404, getContentText: () => '' };
+          if (/=[sw]\d+$/.test(url)) return { getResponseCode: () => 403, getBlob: () => ({ getContentType: () => 'text/html', getBytes: () => [] }) };   // 실제처럼 크기 줄이기는 막혀 있어요
+          if (url.includes('huge')) return { getResponseCode: () => 200, getBlob: () => ({ getContentType: () => 'image/jpeg', getBytes: () => new Array(700000).fill(65) }) };
           return { getResponseCode: () => 200, getBlob: () => ({ getContentType: () => 'image/jpeg', getBytes: () => [1, 2, 3] }) };
         }
         if (url.includes(':commit')) { const b = JSON.parse(opt.payload); g.commits.push(b); return ok({ writeResults: b.writes.map(() => ({})) }); }
