@@ -154,3 +154,23 @@ test('시트: 목장별 방문자 수 줄은 만들지 않는다', () => {
   const { values } = buildGrid(gs, rs);
   expect(values.slice(4).map(r => r[1])).toEqual(['가목자']);
 });
+
+test('분기 결산: 분기가 끝나는 달 뒤에 "N분기 결산" 두 칸(출석일수·출석률), 사람마다 O·△·출을 세요', () => {
+  const groups = [{ id: 'g01', name: '가목장', order: 1, members: [{ name: '가하늘' }, { name: '나목원' }] }];
+  const records = [
+    { date: '2026-09-20', gid: 'g01', present: ['가하늘'], worship: [], absent: ['나목원'] },
+    { date: '2026-09-27', gid: 'g01', present: [], worship: ['가하늘', '나목원'], absent: [] },
+    { date: '2026-10-04', gid: 'g01', present: ['가하늘'], worship: [], absent: ['나목원'] },
+  ];
+  const { values } = buildGrid(groups, records);
+  const h1 = values[0], h2 = values[1];
+  const q3 = h1.indexOf('3분기 결산'), q4 = h1.indexOf('4분기 결산');
+  expect(q3).toBeGreaterThan(h2.indexOf('9/27'));                       // 9월 뒤
+  expect(q4).toBeGreaterThan(h2.indexOf('10/4'));                       // 10월 뒤(마지막)
+  expect([h2[q3], h2[q3 + 1]]).toEqual(['출석일수', '출석률']);
+  const row = (n) => values.find(r => r[1] === n);
+  expect([row('가하늘')[q3], row('가하늘')[q3 + 1]]).toEqual([2, '100%']);
+  expect([row('나목원')[q3], row('나목원')[q3 + 1]]).toEqual([1, '50%']);
+  expect([row('나목원')[q4], row('나목원')[q4 + 1]]).toEqual([0, '0%']);
+  expect(h1.filter(x => /분기 결산/.test(x))).toEqual(['3분기 결산', '4분기 결산']);
+});

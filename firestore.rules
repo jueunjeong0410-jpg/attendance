@@ -85,7 +85,9 @@ service cloud.firestore {
     match /photos/{id} {
       allow read: if isNF();
       allow create, update: if isNF()
-        && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['data', 'url', 'updatedAt'])
+        && (!('url' in request.resource.data) || (request.resource.data.url is string && request.resource.data.url.size() <= 2000
+            && (request.resource.data.url == '' || request.resource.data.url[0:8] == 'https://')))
         && request.resource.data.data is string && request.resource.data.data.size() <= 200000
         && (request.resource.data.data == '' || request.resource.data.data[0:23] == 'data:image/jpeg;base64,')
         && str(request.resource.data.get('updatedAt', ''), 30)
