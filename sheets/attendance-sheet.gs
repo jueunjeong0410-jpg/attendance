@@ -37,7 +37,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('출석')
     .addItem('지금 업데이트', 'updateAttendanceSheet')
     .addItem('1시간마다 자동 업데이트 켜기', 'turnOnHourlyUpdate')
-    .addItem('주일 알림 켜기 (15:30 미제출·불일치, 17:30 불일치 한 번 더)', 'turnOnSundayReminder')
+    .addItem('알림 예약 켜기 (주일 15:30·17:30, 월말 생일자)', 'turnOnSundayReminder')
     .addSeparator()
     .addItem('교인 명단 가져오기 (전체인원 탭 → 앱)', 'importRoster')
     .addItem('출결버스 출석 가져오기 (출결버스 가져오기 탭 → 앱)', 'importCheckbus')
@@ -45,6 +45,7 @@ function onOpen() {
     .addSeparator()
     .addItem('알림 채널 만들기·확인 (목장 1~15번 + 새가족팀)', 'setupMokjaAlerts')
     .addItem('알림 채널 시험 보내기 (하나만)', 'testMokjaAlert')
+    .addItem('다음 달 생일자 미리 보내기 (새가족팀 채널로만)', 'previewBirthdays')
     .addToUi();
 }
 
@@ -818,13 +819,68 @@ function alertMismatch_(p, auth, groups, records, today, byName) {
 }
 function turnOnSundayReminder() {
   ScriptApp.getProjectTriggers()
-    .filter(function (t) { var f = t.getHandlerFunction(); return f === 'remindUnsubmitted' || f === 'remindMismatch'; })
+    .filter(function (t) { var f = t.getHandlerFunction(); return f === 'remindUnsubmitted' || f === 'remindMismatch' || f === 'remindBirthdays'; })
     .forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('remindUnsubmitted').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(15).nearMinute(30)
     .inTimezone('Asia/Seoul').create();
   ScriptApp.newTrigger('remindMismatch').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(17).nearMinute(30)
     .inTimezone('Asia/Seoul').create();
-  try { SpreadsheetApp.getActive().toast('매주 일요일 15:30 무렵 미제출·불일치 알림, 17:30 무렵 불일치 알림(한 번 더)이 켜졌어요.', '출석'); } catch (e) {}
+  // 생일자: 매일 저녁 7시에 확인해서, 그날이 그 달 마지막 날이면 다음 달 생일자를 보내요
+  ScriptApp.newTrigger('remindBirthdays').timeBased().everyDays(1).atHour(19).inTimezone('Asia/Seoul').create();
+  try { SpreadsheetApp.getActive().toast('매주 일요일 15:30 미제출·불일치, 17:30 불일치(한 번 더), 매월 말일 저녁 다음 달 생일자 알림이 켜졌어요.', '출석'); } catch (e) {}
+}
+/* 4) 월말 생일자: 그 달 마지막 날 저녁에 다음 달 생일자(재적만)를
+ *   - 각 목장 번호 채널로 그 목장 생일자만, 새가족팀 채널로 전체(케이크 필요한 목장 수)
+ *   생일은 연락처의 생년월일이라 스크립트 주인 로그인으로만 읽어요. 다음 달이 새해면 새해 목장이 있으면 새해 목장으로.
+ */
+function nextDay_(ymd) { var d = new Date(ymd + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
+// 다음 달 생일자를 목장별로 (순수 계산: 테스트 대상) → [{g:'가목장' 또는 '', list:[{day, name}]}]
+function birthdayGroups(members, contacts, groups, month, year) {
+  var hasYear = groups.some(function (g) { return groupYear(g) === year; });
+  var asg = yearAssignMap(members, groups, hasYear ? year : year - 1), dups = dupNameSet(members), out = {}, order = {};
+  groups.filter(function (g) { return groupYear(g) === (hasYear ? year : year - 1); }).forEach(function (g) { order[g.name] = g.order == null ? 99 : g.order; });
+  members.forEach(function (m) {
+    if ((m.status || 'active') !== 'active') return;
+    var b = String((contacts[m.id] || {}).birth || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b) || Number(b.slice(5, 7)) !== month) return;
+    var g = String(asg[m.id] || '').replace(/\(목자\)$/, '');
+    (out[g] = out[g] || []).push({ day: Number(b.slice(8, 10)), name: nameLabel(m, dups) });
+  });
+  return Object.keys(out).sort(function (a, b) { return (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || (order[a] || 99) - (order[b] || 99) || a.localeCompare(b, 'ko'); })
+    .map(function (g) { return { g: g, list: out[g].sort(function (x, y) { return x.day - y.day || x.name.localeCompare(y.name, 'ko'); }) }; });
+}
+function gLabel_(n) { return /목장$/.test(n) ? n : n + ' 목장'; }
+function remindBirthdays(todayStr, onlyNf) {
+  var today = typeof todayStr === 'string' ? todayStr : Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  var tomorrow = nextDay_(today);
+  if (!onlyNf && tomorrow.slice(8, 10) !== '01') return 'not-month-end';
+  var ty = Number(today.slice(0, 4)), tm = Number(today.slice(5, 7));   // 다음 달 = 오늘이 속한 달의 다음 달
+  var month = tm === 12 ? 1 : tm + 1, year = tm === 12 ? ty + 1 : ty;
+  var p = props_(), auth = auth_(p);
+  if (!auth.admin) return 'no-contacts';   // 생일(연락처)은 스크립트 주인 로그인으로만
+  var contacts = {};
+  listDocs_(p, auth, 'contacts').forEach(function (c) { contacts[c.id] = c; });
+  var gs = birthdayGroups(listDocs_(p, auth, 'members'), contacts, listDocs_(p, auth, 'groups'), month, year);
+  var total = gs.reduce(function (n, x) { return n + x.list.length; }, 0), cakes = gs.filter(function (x) { return x.g; }).length;
+  var line = function (x) { return x.list.map(function (o) { return month + '/' + o.day + ' ' + o.name; }).join(', '); };
+  if (!onlyNf) {
+    var byName = mokjaTopicByName_(mokjaTopics_(false));
+    gs.forEach(function (x) {
+      var topic = x.g && byName[normName_(x.g)];
+      if (!topic) return;
+      sendAlert_([], topic, '[청년부] ' + month + '월 생일자 (' + gLabel_(x.g) + ')', month + '월 생일자예요: ' + line(x) + '\n케이크 준비 부탁드려요!', [0, 2000, 5000]);
+    });
+  }
+  var nf = nfTopic_(false);
+  if (nf) sendAlert_([], nf, '[청년부] ' + month + '월 생일자 ' + total + '명 · 케이크 ' + cakes + '곳' + (onlyNf ? ' (미리 보기)' : ''),
+    gs.length ? gs.map(function (x) { return (x.g ? gLabel_(x.g) : '목장 미배정') + ': ' + line(x); }).join('\n') : month + '월 생일자가 없어요.', [0, 2000, 5000]);
+  return 'sent ' + total;
+}
+// 메뉴: 다음 달 생일자를 새가족팀 채널로만 미리 보내 봐요 (목자에게는 안 가요)
+function previewBirthdays() {
+  var r = remindBirthdays(null, true);
+  try { SpreadsheetApp.getActive().toast(r === 'no-contacts' ? '생일(연락처)을 읽을 수 없어요. 스크립트 주인 계정으로 눌러 주세요.' : '다음 달 생일자를 새가족팀 채널로 보냈어요.', '생일자'); } catch (e) {}
+  return r;
 }
 // 설정한 곳으로 시험 알림을 하나씩 보내 봐요 (개인정보 없음)
 function testAlerts() {

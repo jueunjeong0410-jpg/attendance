@@ -235,7 +235,9 @@ test('미제출 알림: 모두 냈거나 일요일이 아니면 보내지 않는
 test('주일 알림 켜기: 일요일 15:30 미제출·불일치, 17:30 불일치 한 번 더 (한국 시간) 예약, 여러 번 눌러도 하나씩', () => {
   const c = ctxFor({});
   c.turnOnSundayReminder(); c.turnOnSundayReminder();
-  expect(c.triggers.length).toBe(2);
+  expect(c.triggers.length).toBe(3);
+  expect(c.triggers[2].fn).toBe('remindBirthdays');
+  expect(c.triggers[2].spec).toEqual([['timeBased'], ['everyDays', 1], ['atHour', 19], ['inTimezone', 'Asia/Seoul']]);
   expect(c.triggers[0].fn).toBe('remindUnsubmitted');
   expect(c.triggers[0].spec).toEqual([['timeBased'], ['onWeekDay', 'SUNDAY'], ['atHour', 15], ['nearMinute', 30], ['inTimezone', 'Asia/Seoul']]);
   expect(c.triggers[1].fn).toBe('remindMismatch');
@@ -592,4 +594,34 @@ test('교적부 탭: 재적 → 장기결석자 → 퇴원, 올해 목장(목자
   expect(hrow('가하늘')).toEqual(['정주은', '기상준']);                     // 2025 정주은 → 2026 기상준, 지난해는 그대로
   expect(hrow('다퇴원')).toEqual(['정주은', '']);
   expect(ss.sheets.slice(0, 3).map(s => s.name)).toEqual(['분기별통계', '새가족', '2026 출석현황']);   // 앞쪽 탭 순서는 그대로
+});
+
+/* ---------- 월말 생일자 알림 ---------- */
+const BM = [{ id: 'a', name: '가하늘' }, { id: 'b', name: '나목원' }, { id: 'c', name: '다쉼표', status: 'break' }, { id: 'd', name: '라목자' }, { id: 'e', name: '마미배정' }, { id: 'f', name: '바이월' }];
+const BC = [{ id: 'a', birth: '1996-01-15' }, { id: 'b', birth: '1999-01-03' }, { id: 'c', birth: '2000-01-09' }, { id: 'd', birth: '1995-01-20' }, { id: 'e', birth: '2002-01-28' }, { id: 'f', birth: '2001-02-02' }];
+const BG = [{ id: 'g01', name: '가목장', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나목원', mid: 'b' }] }, { id: 'g02', name: '라목장', leader: '라목자', order: 2, members: [] }];
+function bCtx(now) {
+  const c = ctxFor({ groups: BG, now, props: {}, collections: { members: BM, contacts: BC } });
+  c.setupMokjaAlerts(); c.pushes.length = 0;
+  return c;
+}
+test('월말 생일자: 12/31 저녁에 다음 달(1월) 생일자를 목장마다 그 목장 채널로, 전체는 새가족팀 채널로 (재적만, 날짜순)', () => {
+  const c = bCtx('2026-12-31');
+  const topics = JSON.parse(c.props.MOKJA_TOPICS), nf = c.props.NF_TOPIC;
+  expect(c.remindBirthdays('2026-12-31')).toBe('sent 4');
+  expect(c.pushes.map(p => p.topic)).toEqual([topics[0], topics[1], nf]);
+  expect(c.pushes[0].title).toBe('[청년부] 1월 생일자 (가목장)');
+  expect(c.pushes[0].message).toBe('1월 생일자예요: 1/3 나목원, 1/15 가하늘\n케이크 준비 부탁드려요!');
+  expect(c.pushes[1].message).toContain('1/20 라목자');                                // 목자 생일은 자기 목장으로
+  expect(c.pushes[2].title).toBe('[청년부] 1월 생일자 4명 · 케이크 2곳');
+  expect(c.pushes[2].message).toBe('가목장: 1/3 나목원, 1/15 가하늘\n라목장: 1/20 라목자\n목장 미배정: 1/28 마미배정');
+  expect(c.pushes.map(p => p.message).join(' ')).not.toContain('다쉼표');            // 장기결석자는 빼요
+});
+test('월말 생일자: 말일이 아니면 아무것도 안 보내고, 미리 보내기는 새가족팀 채널로만', () => {
+  const c = bCtx('2026-12-30');
+  expect(c.remindBirthdays('2026-12-30')).toBe('not-month-end');
+  expect(c.pushes.length).toBe(0);
+  c.remindBirthdays('2027-01-15', true);                                                  // 미리 보내기: 2월 생일자
+  expect(c.pushes.map(p => p.topic)).toEqual([c.props.NF_TOPIC]);
+  expect(c.pushes[0].title).toBe('[청년부] 2월 생일자 1명 · 케이크 0곳 (미리 보기)');
 });
