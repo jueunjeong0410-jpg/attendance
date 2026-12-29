@@ -576,7 +576,7 @@ function bdayGroups(month,contacts){const asg=yearAssign(),out={};
   const order=sorted().map(g=>g.name);
   return Object.keys(out).sort((a,b)=>(a===''?1:0)-(b===''?1:0)||(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99)||a.localeCompare(b,'ko'))
     .map(g=>({g,list:out[g].sort((x,y)=>x.day-y.day||x.m.name.localeCompare(y.m.name,'ko'))}))}
-const gLabel=n=>/목장$/.test(n)?n:n+' 목장';   // '정주은' → '정주은 목장', '가목장'은 그대로
+const gLabel=n=>/목장$/.test(n)?n:n+' 목장';   // '가목자' → '가목자 목장', '가목장'은 그대로
 async function drawBday(){const el=$('#bBody');if(!el)return;$('#bTitle').textContent=`${bMonth}월 생일자`;
   let c;try{c=await loadContacts()}catch(e){el.innerHTML=`<p>${esc(errMsg(e))}</p>`;return}
   if(!el.isConnected)return;
