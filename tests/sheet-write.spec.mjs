@@ -625,3 +625,27 @@ test('월말 생일자: 말일이 아니면 아무것도 안 보내고, 미리 �
   expect(c.pushes.map(p => p.topic)).toEqual([c.props.NF_TOPIC]);
   expect(c.pushes[0].title).toBe('[청년부] 2월 생일자 1명 · 케이크 0곳 (미리 보기)');
 });
+
+/* ---------- 4주 연속 결석 → 목자 알림 (주일 17:30) ---------- */
+test('4주 연속 결석: 그 목장 목자 채널로 "아래 양식대로 장기결석 사유를 ‘메모’란에 적어주세요." + 이름별 양식', () => {
+  const D = ['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22'];
+  const ids = { 가목자: 'a', 나하늘: 'b' };
+  const recs = D.map(d => ({ date: d, gid: 'g01', present: ['가목자'], worship: [], absent: ['나하늘'], ids }));
+  const G = [{ id: 'g01', name: '정주은', leader: '가목자', order: 1, members: [{ name: '가목자', mid: 'a' }, { name: '나하늘', mid: 'b' }] }];
+  const c = ctxFor({ groups: G, records: recs, now: '2026-11-22', props: {}, collections: { members: [{ id: 'a', name: '가목자' }, { id: 'b', name: '나하늘' }], welcome: [], notes: [] } });
+  c.setupMokjaAlerts(); c.pushes.length = 0;
+  const topics = JSON.parse(c.props.MOKJA_TOPICS);
+  c.remindMismatch();
+  const p = c.pushes.find(x => x.title.includes('4주 연속 결석'));
+  expect(p.topic).toBe(topics[0]);
+  expect(p.title).toBe('[청년부] 정주은 목장 4주 연속 결석 1명');
+  expect(p.message.split('\n').slice(0, 2)).toEqual(['아래 양식대로 장기결석 사유를 ‘메모’란에 적어주세요.', '나하늘 장기결석 사유: ~~~~~~']);
+});
+
+test('교적부 탭: 목원 정보(군입대·제대·결혼·목자 메모)도 함께', () => {
+  const ss = makeSpreadsheet();
+  run(ss, [], { groups: [], collections: { members: [{ id: 'a', name: '가하늘' }], contacts: [], welcome: [], notes: [{ id: 'a', enlist: '2026-03-02', discharge: '2027-09-01', married: '', memo: '가하늘 장기결석 사유: 군 복무' }] }, password: false });
+  const r = ss.getSheetByName('교적부');
+  expect([9, 10, 11, 12].map(c => r.value(2, c))).toEqual(['군입대', '제대', '결혼', '목자 메모']);
+  expect([9, 10, 11, 12].map(c => r.value(3, c))).toEqual(['2026-03-02', '2027-09-01', '', '가하늘 장기결석 사유: 군 복무']);
+});

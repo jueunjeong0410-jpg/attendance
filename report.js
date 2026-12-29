@@ -144,6 +144,47 @@ function quarterStats(q, groups, records, welcomes, members) {
   };
 }
 
+/* n주 연속 결석 (기본 4주): 오늘 기록이 있을 때, 기록이 있는 마지막 n번의 주일에 목자 체크(O·△)와 새가족팀 체크 어디에도 없는 사람.
+ *   - 올해 목장 명단에 있는 재적 교인만 (장기결석자·퇴원, 군 복무 중, 처음 온 지 n주가 안 된 새가족은 빼요)
+ *   - 이번 주에 처음 n주가 된 사람만 (그 전 주에도 결석이었으면 이미 알렸으니 다시 안 보내요)
+ *   결과: [{name, mid, group, gid}] */
+function absentStreak(groups, records, welcomes, members, today, n, notes) {
+  n = n || 4; notes = notes || {};
+  var wel = {}, dates = {};
+  (welcomes || []).forEach(function (w) { if (w.date && w.date <= today && Object.keys(w.checked || {}).length) { wel[w.date] = w.checked; dates[w.date] = true; } });
+  (records || []).forEach(function (r) { if (r.date && r.date <= today) dates[r.date] = true; });
+  dates = Object.keys(dates).sort();
+  if (dates[dates.length - 1] !== today) return [];
+  var last = dates.slice(-(n + 1));
+  if (last.length < n) return [];
+  var cameOn = function (d) {
+    var yy = Number(d.slice(0, 4)), gsY = groups.filter(function (g) { return rptGroupYear(g) === yy; }), attMap = {}, came = {};
+    records.forEach(function (r) { if (r.date === d) attMap[r.gid] = r; });
+    var rc = reconcile(gsY, attMap, wel[d] || {}, members);
+    rc.both.concat(rc.shepMiss, rc.noGroup, rc.notSubmitted, rc.nfMiss).forEach(function (x) { came[x.mid] = true; });
+    rc.unlinked.forEach(function (x) { came[x.g.id + '|' + x.name] = true; });
+    return came;
+  };
+  var cames = last.map(cameOn), win = cames.slice(-n), before = last.length > n ? cames[0] : null, from = last[last.length - n];
+  var y = Number(today.slice(0, 4)), uniq = uniqueNames(members), byId = {};
+  (members || []).forEach(function (m) { byId[m.id] = m; });
+  var out = [];
+  groups.filter(function (g) { return rptGroupYear(g) === y; })
+    .sort(function (a, b) { return (a.order == null ? 99 : a.order) - (b.order == null ? 99 : b.order); })
+    .forEach(function (g) {
+      (g.members || []).forEach(function (m) {
+        var id = rosterMid(m, uniq), key = id || (g.id + '|' + m.name), mem = id && byId[id], nt = id && notes[id];
+        if (mem && (mem.status || 'active') !== 'active') return;
+        if (nt && nt.enlist && nt.enlist <= today && !(nt.discharge && nt.discharge <= today)) return;
+        if (mem && (mem.firstVisit || (mem.isNew ? mem.registeredAt : '') || '') > from) return;
+        if (!win.every(function (c) { return !c[key]; })) return;
+        if (before && !before[key]) return;
+        out.push({ name: m.name, mid: id || '', group: g.name, gid: g.id });
+      });
+    });
+  return out;
+}
+
 // 기록이 있는 분기 목록 (오래된 것부터)
 function quartersWithData(records, welcomes) {
   var qs = {};
@@ -152,4 +193,4 @@ function quartersWithData(records, welcomes) {
   return Object.keys(qs).sort();
 }
 
-if (typeof module !== 'undefined') module.exports = { dupNameSet: dupNameSet, nameLabel: nameLabel, uniqueNames: uniqueNames, reconcile: reconcile, quarterStats: quarterStats, quarterOf: quarterOf, quarterRange: quarterRange, prevQuarter: prevQuarter, quartersWithData: quartersWithData, quarterLabel: quarterLabel };
+if (typeof module !== 'undefined') module.exports = { dupNameSet: dupNameSet, nameLabel: nameLabel, uniqueNames: uniqueNames, reconcile: reconcile, quarterStats: quarterStats, quarterOf: quarterOf, quarterRange: quarterRange, prevQuarter: prevQuarter, quartersWithData: quartersWithData, quarterLabel: quarterLabel, absentStreak: absentStreak };
