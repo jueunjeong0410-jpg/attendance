@@ -121,6 +121,7 @@ export function makeAppsScriptGlobals({ ss, groups = [], records = [], collectio
         : { FIREBASE_PROJECT_ID: 'fake' }), ...props }),
       getProperty: (k) => (k in props ? props[k] : null),
       setProperty: (k, v) => { props[k] = v; },
+      deleteProperty: (k) => { delete props[k]; },
     }) },
     Charts: { ChartType: { LINE: 'LINE', BAR: 'BAR' } },
     MailApp: { sendEmail: (m) => { if (mailFail) throw new Error('메일 실패'); g.mails.push(m); } },
@@ -136,12 +137,17 @@ export function makeAppsScriptGlobals({ ss, groups = [], records = [], collectio
           g.ntfyCalls = (g.ntfyCalls || 0) + 1;
           if (g.ntfy429 > 0) { g.ntfy429--; return { getResponseCode: () => 429, getContentText: () => '{}' }; }
           g.pushes.push({ ...JSON.parse(opt.payload), auth: opt.headers && opt.headers.Authorization }); return ok({ id: 'x' }); }
+        if (url.includes('googleusercontent.com/')) {                       // 메인 사진 칸의 그림 (가짜 그림)
+          g.imageFetches = (g.imageFetches || []).concat([url]);
+          if (url.includes('broken')) return { getResponseCode: () => 404, getContentText: () => '' };
+          return { getResponseCode: () => 200, getBlob: () => ({ getContentType: () => 'image/jpeg', getBytes: () => [1, 2, 3] }) };
+        }
         if (url.includes(':commit')) { const b = JSON.parse(opt.payload); g.commits.push(b); return ok({ writeResults: b.writes.map(() => ({})) }); }
         const col = (url.match(/documents\/([a-z]+)/) || [])[1];
         return ok({ documents: (data[col] || []).map(doc(col)) });
       },
     },
-    Utilities: { sleep() {}, getUuid: () => { g.uuidN = (g.uuidN || 0) + 1; return 'fake-' + String(g.uuidN).padStart(4, '0') + '-uuid-abcdef12'; }, formatDate: (d, _tz, fmt) => (fmt === 'yyyy' ? now.slice(0, 4) : fmt === 'yyyy-MM-dd' ? now : fmt === 'yyyy-MM' ? now.slice(0, 7)
+    Utilities: { sleep() {}, base64Encode: (b) => Buffer.from(b).toString('base64'), getUuid: () => { g.uuidN = (g.uuidN || 0) + 1; return 'fake-' + String(g.uuidN).padStart(4, '0') + '-uuid-abcdef12'; }, formatDate: (d, _tz, fmt) => (fmt === 'yyyy' ? now.slice(0, 4) : fmt === 'yyyy-MM-dd' ? now : fmt === 'yyyy-MM' ? now.slice(0, 7)
       : fmt === 'u' ? String(new Date(now + 'T12:00:00Z').getUTCDay() || 7) : '11/23 02:00') },
     console: { error() {}, log() {} },
   };
