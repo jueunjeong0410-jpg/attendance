@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- 보안: 이 페이지가 불러오거나 연결할 수 있는 곳을 Firebase·구글 시트 스크립트·글꼴로만 제한해요 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://script.google.com https://script.googleusercontent.com https://ntfy.sh; frame-src https://youth-attendance-7a450.firebaseapp.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.googleusercontent.com https://drive.google.com; connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://script.google.com https://script.googleusercontent.com https://ntfy.sh; frame-src https://youth-attendance-7a450.firebaseapp.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>청년부 출석</title>
 <meta name="theme-color" content="#1f5c3f">
@@ -726,16 +726,16 @@ function memberHistory(m){const uniq=uniqueNames(members),out=[];
 async function drawPhoto(box,m){if(!box)return;let p=pCache[m.id];
   if(p===undefined){try{p=pCache[m.id]=(await store.getPhoto(m.id))||null}catch(e){box.innerHTML=`<span class="note">${esc(errMsg(e))}</span>`;return}}
   if(!box.isConnected)return;
-  const has=!!(p&&p.data);
-  box.innerHTML=`${has?`<img src="${esc(p.data)}" alt="${esc(L(m))} 사진">`:'<div class="ph0">사진 없음</div>'}
+  const src=p&&(p.data||p.url)||'',has=!!src;   // 앱에서 올린 사진 → 없으면 '메인' 시트 사진
+  box.innerHTML=`${has?`<img src="${esc(src)}" alt="${esc(L(m))} 사진" referrerpolicy="no-referrer">`:'<div class="ph0">사진 없음</div>'}
     <div><label class="btn sm ghost" style="display:inline-flex">사진 ${has?'바꾸기':'올리기'}<input type="file" accept="image/*" data-pfile hidden></label>
-    ${has?'<button class="btn sm ghost" data-pdel>사진 지우기</button>':''}<p class="note" style="margin:6px 0 0">본인 동의를 받은 사진만 올려 주세요.</p></div>`;
+    ${has?'<button class="btn sm ghost" data-pdel>사진 지우기</button>':''}</div>`;
   box.querySelector('[data-pfile]').onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
-    const old=pCache[m.id];try{const data=await shrinkPhoto(f);const np={data,updatedAt:new Date().toISOString()};pCache[m.id]=np;await store.setPhoto(m.id,np);toast('사진을 올렸어요');redrawPhoto(box,m)}
+    const old=pCache[m.id];try{const data=await shrinkPhoto(f);const np={data,url:old?.url||'',updatedAt:new Date().toISOString()};pCache[m.id]=np;await store.setPhoto(m.id,np);toast('사진을 올렸어요');redrawPhoto(box,m)}
     catch(err){pCache[m.id]=old;redrawPhoto(box,m);toast(err&&err.code?errMsg(err):'사진을 읽지 못했어요. 다른 사진으로 해 주세요')}};
   const del=box.querySelector('[data-pdel]');
   if(del)del.onclick=async()=>{if(!await askYesNo('사진을 지울까요?',L(m)))return;
-    const old=pCache[m.id];try{const np={data:'',updatedAt:new Date().toISOString()};pCache[m.id]=np;await store.setPhoto(m.id,np);toast('사진을 지웠어요');redrawPhoto(box,m)}catch(err){pCache[m.id]=old;redrawPhoto(box,m);toast(errMsg(err))}};
+    const old=pCache[m.id];try{const np={data:'',url:'',updatedAt:new Date().toISOString()};pCache[m.id]=np;await store.setPhoto(m.id,np);toast('사진을 지웠어요');redrawPhoto(box,m)}catch(err){pCache[m.id]=old;redrawPhoto(box,m);toast(errMsg(err))}};
 }
 // 저장하는 동안 화면이 다시 그려졌으면(새 카드) 그 카드의 사진 칸을 다시 그려요
 function redrawPhoto(box,m){const b=box.isConnected?box:document.querySelector(`#${box.closest('[id]')?.id||'mCard'} [data-photo]`)||document.querySelector('#mCard [data-photo],#wCard [data-photo]');if(b)drawPhoto(b,m)}
