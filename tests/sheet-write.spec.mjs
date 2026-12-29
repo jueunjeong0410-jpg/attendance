@@ -829,3 +829,18 @@ test('출결버스 기록: 탭이 없으면 예전과 똑같고, 지난 연도 �
   run(plain, records);
   expect(plain.getSheetByName('2023 출석현황')).toBeFalsy();
 });
+
+test('메뉴: 교인 명단의 기준은 "메인" 탭이라, 지운 탭을 쓰던 예전 가져오기 메뉴(전체인원·출결버스 가져오기)는 없다', () => {
+  const ctx = makeAppsScriptGlobals({ ss: makeSpreadsheet() });
+  const items = [];
+  const menu = { addItem(label, fn) { items.push([label, fn]); return menu; }, addSeparator() { return menu; }, addToUi() { return menu; } };
+  ctx.SpreadsheetApp.getUi = () => ({ createMenu: () => menu });
+  vm.createContext(ctx); vm.runInContext(code, ctx);
+  ctx.onOpen();
+  const fns = items.map(i => i[1]);
+  expect(fns).toContain('updateAttendanceSheet');
+  expect(fns).toContain('mergeSuffixDuplicates');
+  expect(fns).not.toContain('importRoster');
+  expect(fns).not.toContain('importCheckbus');
+  for (const f of fns) expect(typeof ctx[f]).toBe('function');                  // 메뉴에 있는 기능은 모두 실제로 있어요
+});
