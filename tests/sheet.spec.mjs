@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(here, '..', 'sheets', 'attendance-sheet.gs'), 'utf8'), ctx);
+// Apps Script 프로젝트처럼 report(앱의 report.js와 같은 내용)와 시트 스크립트를 함께 읽어요
+vm.runInContext(fs.readFileSync(path.join(here, '..', 'report.js'), 'utf8') + '\n' + fs.readFileSync(path.join(here, '..', 'sheets', 'attendance-sheet.gs'), 'utf8'), ctx);
 const buildGrid = (g, r) => JSON.parse(JSON.stringify(ctx.buildGrid(g, r)));
 
 const groups = [

@@ -63,7 +63,7 @@ test('시트 쓰기: 두 번 연달아 업데이트해도 병합이 깨지지 �
 test('연도별 시트: 예전 "출석현황" 시트는 올해 시트로 이름이 바뀌고, 분기별통계 다음에 최신 연도부터', () => {
   const ss = makeSpreadsheet(['출석현황']);
   run(ss);
-  expect(ss.sheets.map(s => s.name)).toEqual(['분기별통계', '새가족', '2026 출석현황', '2025 출석현황', '교적부', '연도별 소속']);
+  expect(ss.sheets.map(s => s.name)).toEqual(['분기별통계', '새가족', '2026 출석현황', '2025 출석현황', '교적부', '연도별 소속', '2026 목장 편성']);
   expect(ss.getSheetByName('출석현황')).toBeNull();
   const y25 = ss.getSheetByName('2025 출석현황');
   expect(y25.value(1, 1)).toBe('2025년 청년부 출석');
@@ -169,7 +169,7 @@ test('분기별통계 탭: 언제나 맨 앞 탭이고, 분기마다 한 줄(최
     { date: '2026-11-15', gid: 'g01', groupName: '가목장', present: ['가목자'], worship: ['나하늘'], absent: [], guests: ['가짜손님'] },
   ];
   run(ss, rs, { groups: gs });
-  expect(ss.sheets.map(x => x.name)).toEqual(['분기별통계', '새가족', '2026 출석현황', '전체인원', '교적부', '연도별 소속']);
+  expect(ss.sheets.map(x => x.name)).toEqual(['분기별통계', '새가족', '2026 출석현황', '전체인원', '교적부', '연도별 소속', '2026 목장 편성']);
   const sh = ss.sheets[0];
   const row = (r) => Array.from({ length: 13 }, (_, c) => sh.value(r, c + 1));
   expect(row(3)[0]).toBe('분기');
@@ -797,7 +797,7 @@ test('출결버스 기록: 예전 연도 표가 새로 생기고(목장 칸 "출
   expect(h1).toContain('2분기 결산');
 });
 
-test('출결버스 기록: 올해 표에서는 목장 명단의 그 사람 줄에 "출"이 더해지고(목자 O가 먼저), 앱 새가족 기록과 함께', () => {
+test('출결버스 기록: 올해 표에서는 목장 명단의 그 사람 줄에 "출"이 더해지고(목자 O가 먼저), 앱 새가족 기록과 함께. 앱 명단에 없는 사람은 올해 표에 안 나와요', () => {
   const cb = [HIST_HEAD, ['가하늘', '', '', 2, '2026-10-04, 2026-11-22'], ['다예전', '', '', 1, '2026-10-04']];
   const ss = makeSpreadsheet(['출결버스 기록'], { '출결버스 기록': cb });
   const gs = [{ id: 'g01', name: '가목장', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나하늘', mid: 'b' }] }];
@@ -812,8 +812,7 @@ test('출결버스 기록: 올해 표에서는 목장 명단의 그 사람 줄�
   expect(sh.value(rowOf('가하늘'), 1)).toBe('가목장');
   expect([sh.value(rowOf('가하늘'), c104), sh.value(rowOf('가하늘'), c1122)]).toEqual(['출', '출']);   // 목자 X여도 출결버스 출석이면 '출'
   expect(sh.value(rowOf('나하늘'), c1122)).toBe('O');
-  expect(sh.value(rowOf('다예전'), 1)).toBe('기타');                                   // 앱 명단에 없는 사람은 이름 그대로 '기타' 줄
-  expect(sh.value(rowOf('다예전'), c104)).toBe('출');
+  expect(rowOf('다예전')).toBe(-1);                                                    // 올해 표에는 지금 교인만 (앱 명단에 없는 사람은 빼요)
 });
 
 test('출결버스 기록: 탭이 없으면 예전과 똑같고, 지난 연도 표는 내용이 그대로면 다시 그리지 않는다', () => {
@@ -983,4 +982,55 @@ test('교인 정리: 앱에서 등록한 새가족도 메인에 한 번 들어�
   c.cleanupNotInMain();
   expect(asked[0]).toContain('1명');
   expect(allWrites(c).filter(x => x.delete).map(x => x.delete.split('/documents/')[1]).sort()).toEqual(['contacts/n1', 'members/n1', 'notes/n1', 'photos/n1']);
+});
+
+test('목자 칸이 비어 있어도 목장 이름이 교인 이름이면 그 사람이 목자: "기타" 줄에 안 나오고, 교적부에 "(목자)"', () => {
+  const ss = makeSpreadsheet();
+  const gs = [{ id: '2026_g01', year: 2026, name: '소망길', leader: '', order: 1, members: [{ name: '가하늘', mid: 'a' }] }];
+  const ms = [{ id: 'l', name: '소망길' }, { id: 'a', name: '가하늘' }, { id: 'x', name: '나미배정' }];
+  run(ss, [], { groups: gs, collections: { members: ms, welcome: [{ id: '2026-11-22', date: '2026-11-22', checked: { l: { name: '소망길' } } }], contacts: [] } });
+  const sh = ss.getSheetByName('2026 출석현황');
+  const etc = []; for (let r = 5; r < 20; r++) if (sh.value(r, 1) === '기타') etc.push(sh.value(r, 2));
+  expect(etc).toEqual(['나미배정']);
+  const book = ss.getSheetByName('교적부');
+  const row = (n) => { for (let r = 3; r < 10; r++) if (book.value(r, 1) === n) return book.value(r, 4); };
+  expect(row('소망길')).toBe('소망길(목자)');
+});
+
+test('올해 표: 지운 교인·퇴원생의 예전 현장 출석은 "기타" 줄에 안 나오고, "나하늘(군)"과 기록 속 "나하늘"은 한 줄로 합쳐요', () => {
+  const ss = makeSpreadsheet();
+  const gs = [{ id: '2026_g01', year: 2026, name: '가목장', leader: '가목자', order: 1, members: [{ name: '나하늘(군)', mid: 'a' }] }];
+  const rs = [{ date: '2026-11-15', gid: '2026_g01', groupName: '가목장', present: ['나하늘'], worship: [], absent: [], guests: [] },
+    { date: '2026-11-22', gid: '2026_g01', groupName: '가목장', present: [], worship: [], absent: ['나하늘(군)'], guests: [] }];
+  const ms = [{ id: 'a', name: '나하늘' }, { id: 'p', name: '다퇴원', status: 'left' }];
+  const wel = [{ id: '2026-11-22', date: '2026-11-22', checked: { gone: { name: '라지움' }, p: { name: '다퇴원' } } }];
+  run(ss, rs, { groups: gs, collections: { members: ms, welcome: wel, contacts: [] } });
+  const sh = ss.getSheetByName('2026 출석현황');
+  const names = []; for (let r = 5; r < 20; r++) if (sh.value(r, 2)) names.push([sh.value(r, 1), sh.value(r, 2)]);
+  expect(names.map(x => x[1])).toEqual(['나하늘(군)']);                               // 한 줄, 지운 사람·퇴원생은 없어요
+  const head = Array.from({ length: 10 }, (_, c) => sh.value(2, c + 1));
+  expect([sh.value(5, head.indexOf('11/15') + 1), sh.value(5, head.indexOf('11/22') + 1)]).toEqual(['O', 'X']);
+});
+
+test('"YYYY 목장 편성" 탭: 앱에서 짠 올해·다음 해 목장이 바로 시트에(목자 줄 먼저), 지난 연도는 안 만들어요. 새해가 되면 "2027 출석현황"은 2027 목장 기준', () => {
+  const gs = [{ id: '2025_g01', year: 2025, name: '옛목장', order: 1, members: [{ name: '가하늘', mid: 'a' }] },
+    { id: '2026_g01', year: 2026, name: '소망길', leader: '', order: 1, members: [{ name: '가하늘', mid: 'a' }] },
+    { id: '2027_g01', year: 2027, name: '기쁨길', leader: '소망길', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나없음' }] },
+    { id: '2027_g02', year: 2027, name: '은혜길', leader: '', order: 2, members: [{ name: '다쉼표' }] }];
+  const ms = [{ id: 'a', name: '가하늘' }, { id: 's', name: '소망길' }, { id: 'c', name: '다쉼표', status: 'break' }];
+  const ss = makeSpreadsheet();
+  run(ss, [], { groups: gs, collections: { members: ms, contacts: [], welcome: [] } });
+  expect(ss.getSheetByName('2025 목장 편성')).toBeNull();
+  const t26 = ss.getSheetByName('2026 목장 편성'), t27 = ss.getSheetByName('2027 목장 편성');
+  const rows = (sh) => { const out = []; for (let r = 3; r < 12; r++) if (sh.value(r, 1)) out.push([1, 2, 3, 4].map(c => sh.value(r, c))); return out; };
+  expect(rows(t26)).toEqual([['소망길', '소망길', '소망길 (목자)', '재적'], ['소망길', '소망길', '가하늘', '재적']]);
+  expect(rows(t27)).toEqual([['기쁨길', '소망길', '소망길 (목자)', '재적'], ['기쁨길', '소망길', '가하늘', '재적'], ['기쁨길', '소망길', '나없음', '교인 명단에 없음'], ['은혜길', '', '다쉼표', '장기결석자']]);
+  // 2027년 1월: 출석현황은 2027 목장으로
+  const ss2 = makeSpreadsheet();
+  const rs = [{ date: '2027-01-03', gid: '2027_g01', groupName: '기쁨길', present: ['가하늘'], worship: [], absent: [], guests: [] }];
+  run(ss2, rs, { groups: gs, now: '2027-01-04', collections: { members: ms, contacts: [], welcome: [] } });
+  const y27 = ss2.getSheetByName('2027 출석현황');
+  const names = []; for (let r = 5; r < 15; r++) if (y27.value(r, 1) && y27.value(r, 1) !== '기타') names.push([y27.value(r, 1), y27.value(r, 2)]);
+  expect(names.slice(0, 1)).toEqual([['기쁨길', '가하늘']]);
+  expect(names.map(x => x[0])).not.toContain('소망길');                                   // 2026 목장은 안 나와요
 });

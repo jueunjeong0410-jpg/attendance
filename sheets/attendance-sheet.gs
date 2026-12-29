@@ -95,6 +95,10 @@ function updateAttendanceSheet() {
     writeTable_(BOOK_SHEET, '청년부 교적부', ROSTER_HEAD(thisYear), buildRosterRows(members, contacts, groups, thisYear, notes));
     var hist = buildHistoryTable(members, groups);
     writeTable_(HISTORY_SHEET, '연도별 목장 소속', hist.head, hist.rows);
+    // 앱 '목장 배치'에서 짠 목장: 올해와 다음 해(미리 짠 목장)를 'YYYY 목장 편성' 탭에
+    placementYears(groups, thisYear).forEach(function (y) {
+      writeTable_(y + ' ' + PLACE_SHEET, y + '년 목장 편성', ['목장', '목자', '이름', '상태'], buildPlacementRows(members, groups, y));
+    });
   }
   if (alertSheet_()) writeMokjaSheet_(mokjaTopics_(false), groups, thisYear);   // 목장 이름 연결 상태만 새로 확인
   // 출결버스 예전 기록은 연도별 표에만 '출'로 더해요(현장 출석과 같은 자리)
@@ -419,15 +423,23 @@ function buildGrid(groups, records, title, welcomes, members, withRoster, otherL
   records.forEach(function (r) { Object.keys(r.ids || {}).forEach(function (n) { if (!midOf[r.gid + '|' + n]) midOf[r.gid + '|' + n] = r.ids[n]; }); });
   function addGroup(gid, name, roster) {
     seenGroup[gid] = true;
-    var names = roster.slice(), have = {};
-    names.forEach(function (n) { have[n] = true; });
+    var names = roster.slice(), have = {}, alias = {}, byClean = {};
+    names.forEach(function (n) { have[n] = true; alias[n] = [n]; if (!byClean[cleanName(n)]) byClean[cleanName(n)] = n; });
     records.forEach(function (r) {
       if (r.gid !== gid) return;
       [].concat(r.present || [], r.worship || [], r.absent || []).forEach(function (n) {
-        if (!have[n]) { have[n] = true; names.push(n); }
+        if (have[n]) return;
+        have[n] = true;
+        var same = byClean[cleanName(n)];                          // '나하늘'과 '나하늘(군)'은 한 줄로
+        if (same) { alias[same].push(n); return; }
+        names.push(n); alias[n] = [n]; byClean[cleanName(n)] = n;
       });
     });
-    names.forEach(function (n) { rows.push({ gid: gid, group: name, name: n, mid: midOf[gid + '|' + n] || uniq[n] || '' }); });
+    names.forEach(function (n) {
+      var mid = midOf[gid + '|' + n] || uniq[n] || uniq[cleanName(n)] || '';
+      alias[n].forEach(function (a) { if (!mid) mid = midOf[gid + '|' + a] || ''; });
+      rows.push({ gid: gid, group: name, name: n, names: alias[n], mid: mid });
+    });
   }
   sorted.forEach(function (g) {
     addGroup(g.id, g.name, (g.members || []).map(function (m) { return m.name; }));
@@ -439,12 +451,14 @@ function buildGrid(groups, records, title, welcomes, members, withRoster, otherL
   // 어느 목장 줄에도 없는 사람 → 목장 열 '기타' 줄로 (현장 출석한 사람 + withRoster면 목장 없는 교인 모두)
   // 목자는 '기타'에 넣지 않아요(교적부에만 있어요)
   var rowMid = {}, leaderName = {};
-  groups.forEach(function (g) { if (g.leader) { leaderName[g.leader] = true; if (uniq[g.leader]) rowMid[uniq[g.leader]] = true; } });
+  groups.forEach(function (g) { var ln = groupLeader(g, uniq); if (ln) { leaderName[ln] = true; if (uniq[ln]) rowMid[uniq[ln]] = true; } });
   rows.forEach(function (row) { if (row.mid) rowMid[row.mid] = true; });
-  var extra = {}, extraOrder = [];
+  var extra = {}, extraOrder = [], isMember = {};
+  (members || []).forEach(function (m) { if ((m.status || 'active') !== 'left') isMember[m.id] = true; });
   Object.keys(welBy).sort().forEach(function (d) {
     Object.keys(welBy[d]).forEach(function (id) {
       if (rowMid[id] || extra[id] || leaderName[welBy[d][id].name]) return;
+      if (withRoster && members && !isMember[id]) return;   // 올해 표에는 지금 교인만 (지운 사람·퇴원생은 빼요)
       extra[id] = welBy[d][id].name || id; extraOrder.push(id);
     });
   });
@@ -516,10 +530,11 @@ function buildGrid(groups, records, title, welcomes, members, withRoster, otherL
       b.dates.forEach(function (d, j) {
         // O·△는 목자 체크 그대로. 목자가 X거나 기록이 없어도 현장 출석(새가족팀·출결버스)이 있으면 '출'
         var r = byKey[d + '|' + row.gid], here = !!(row.mid && welBy[d] && welBy[d][row.mid]), v = '';
-        if (r && (r.present || []).indexOf(row.name) >= 0) v = 'O';
-        else if (r && (r.worship || []).indexOf(row.name) >= 0) v = '△';
+        var inList = function (list) { return (row.names || [row.name]).some(function (n) { return (list || []).indexOf(n) >= 0; }); };
+        if (r && inList(r.present)) v = 'O';
+        else if (r && inList(r.worship)) v = '△';
         else if (here) v = '출';
-        else if (r && (r.absent || []).indexOf(row.name) >= 0) v = 'X';
+        else if (r && inList(r.absent)) v = 'X';
         line[b.col + j] = v;
       });
     });
@@ -711,7 +726,7 @@ function yearAssignMap(members, groups, y) {
     .sort(function (a, b) { return (a.order == null ? 99 : a.order) - (b.order == null ? 99 : b.order); })
     .forEach(function (g) {
       (g.members || []).forEach(function (x) { var id = rosterMid(x, uniq); if (id && !map[id]) map[id] = g.name; });
-      var lid = g.leader && uniq[g.leader];
+      var ln = groupLeader(g, uniq), lid = ln && uniq[ln];
       if (lid && !map[lid]) map[lid] = g.name + '(목자)';
     });
   return map;
@@ -738,6 +753,27 @@ function buildHistoryTable(members, groups) {
   var rows = members.filter(function (m) { return (m.status || 'active') !== 'left'; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko') || (a.birthYear || 0) - (b.birthYear || 0); })
     .map(function (m) { return [nameLabel(m, dups), STATUS_KO[m.status || 'active'] || ''].concat(maps.map(function (mp) { return mp[m.id] || ''; })); });
   return { head: ['이름', '상태'].concat(years.map(String)), rows: rows };
+}
+// 'YYYY 목장 편성' 탭: 목장 순서대로 목장 | 목자 | 이름 | 상태 (목자 줄이 맨 위)
+var PLACE_SHEET = '목장 편성';
+function placementYears(groups, thisYear) {
+  var ys = {};
+  groups.forEach(function (g) { var y = groupYear(g); if (y >= thisYear && (g.members || []).length + (g.leader ? 1 : 0)) ys[y] = true; });
+  return Object.keys(ys).map(Number).sort();
+}
+function buildPlacementRows(members, groups, y) {
+  var uniq = uniqueNames(members), dups = dupNameSet(members), byId = {}, rows = [];
+  members.forEach(function (m) { byId[m.id] = m; });
+  var label = function (id, n) { return id && byId[id] ? nameLabel(byId[id], dups) : n; };
+  var st = function (id) { return id && byId[id] ? STATUS_KO[byId[id].status || 'active'] || '' : '교인 명단에 없음'; };
+  groups.filter(function (g) { return groupYear(g) === y; })
+    .sort(function (a, b) { return (a.order == null ? 99 : a.order) - (b.order == null ? 99 : b.order) || String(a.name).localeCompare(String(b.name), 'ko'); })
+    .forEach(function (g) {
+      var ln = groupLeader(g, uniq), lid = ln && uniq[ln];
+      if (ln) rows.push([g.name, ln, label(lid, ln) + ' (목자)', st(lid)]);
+      (g.members || []).forEach(function (x) { var id = rosterMid(x, uniq); if (ln && id && id === lid) return; rows.push([g.name, ln, label(id, x.name), st(id)]); });
+    });
+  return rows;
 }
 // 표 하나를 통째로 다시 써요: 1줄 제목·업데이트 시각, 2줄 머리글, 3줄부터 내용 (새 탭은 맨 뒤에)
 function writeTable_(name, title, head, rows) {
@@ -1084,7 +1120,7 @@ function planGroupLinks(groups, members, year, placement) {
       if (x.mid) return x;
       var id = rosterMid(x, uniq), n = cleanName(x.name);
       if (!id && placement) {
-        var labels = (placement[cleanName(g.leader)] || placement[g.name] || []).filter(function (l) { return l.replace(/\d{2}$/, '') === n && l !== n; });
+        var labels = (placement[groupLeader(g, uniq)] || placement[cleanName(g.name)] || []).filter(function (l) { return l.replace(/\d{2}$/, '') === n && l !== n; });
         if (labels.length === 1) id = uniq[labels[0]] || '';
       }
       if (!id) return x;
