@@ -773,3 +773,74 @@ test('중복 정리: 생년월일이 다르게 들어가 둘이 된 같은 사�
   r.c.updateAttendanceSheet();
   expect(writesOf(r.c).filter(([p]) => p.startsWith('members/'))).toEqual([]);
 });
+
+/* ---------- '출결버스 기록' 탭 (앱 전에 쓰던 출결버스의 예전 출석) ---------- */
+const HIST_HEAD = ['이름', '첫 출석', '마지막 출석', '출석 횟수', '출석한 날짜'];
+test('출결버스 기록: 예전 연도 표가 새로 생기고(목장 칸 "출결버스"), 주일마다 "출", 분기 결산도 사람마다', () => {
+  const cb = [HIST_HEAD, ['가하늘', '', '', 3, '2024-01-07, 2024-01-14, 2024-04-07'], ['나동명05', '', '', 1, '2024-01-14']];
+  const ss = makeSpreadsheet(['출결버스 기록'], { '출결버스 기록': cb });
+  const ms = [{ id: 'a', name: '가하늘' }, { id: 'n1', name: '나동명', birthYear: 2001 }, { id: 'n5', name: '나동명', birthYear: 2005 }];
+  run(ss, [], { groups: [], collections: { members: ms, welcome: [], contacts: [] } });
+  const sh = ss.getSheetByName('2024 출석현황');
+  expect(sh).toBeTruthy();
+  const width = 40, h1 = Array.from({ length: width }, (_, c) => sh.value(1, c + 1)), h2 = Array.from({ length: width }, (_, c) => sh.value(2, c + 1));
+  const rowOf = (n) => { for (let r = 5; r < 20; r++) if (sh.value(r, 2) === n) return r; return -1; };
+  expect(sh.value(rowOf('가하늘'), 1)).toBe('출결버스');
+  expect(sh.value(rowOf('나동명05'), 1)).toBe('출결버스');
+  const c7 = h2.indexOf('1/7') + 1, c14 = h2.indexOf('1/14') + 1;
+  expect([sh.value(rowOf('가하늘'), c7), sh.value(rowOf('가하늘'), c14)]).toEqual(['출', '출']);
+  expect([sh.value(rowOf('나동명05'), c7), sh.value(rowOf('나동명05'), c14)]).toEqual(['', '출']);
+  expect([sh.value(3, c7), sh.value(3, c14)]).toEqual([1, 2]);                       // 총 참석
+  const q1 = h1.indexOf('1분기 결산') + 1;
+  expect([sh.value(rowOf('가하늘'), q1), sh.value(rowOf('가하늘'), q1 + 1)]).toEqual([2, '100%']);
+  expect([sh.value(rowOf('나동명05'), q1), sh.value(rowOf('나동명05'), q1 + 1)]).toEqual([1, '50%']);
+  expect(h1).toContain('2분기 결산');
+});
+
+test('출결버스 기록: 올해 표에서는 목장 명단의 그 사람 줄에 "출"이 더해지고(목자 O가 먼저), 앱 새가족 기록과 함께', () => {
+  const cb = [HIST_HEAD, ['가하늘', '', '', 2, '2026-10-04, 2026-11-22'], ['다예전', '', '', 1, '2026-10-04']];
+  const ss = makeSpreadsheet(['출결버스 기록'], { '출결버스 기록': cb });
+  const gs = [{ id: 'g01', name: '가목장', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나하늘', mid: 'b' }] }];
+  const rs = [{ date: '2026-11-22', gid: 'g01', groupName: '가목장', present: ['나하늘'], worship: [], absent: ['가하늘'], guests: [] }];
+  const wel = [{ id: '2026-11-22', date: '2026-11-22', checked: { b: { name: '나하늘' } } }];
+  const ms = [{ id: 'a', name: '가하늘' }, { id: 'b', name: '나하늘' }];
+  run(ss, rs, { groups: gs, collections: { members: ms, welcome: wel, contacts: [] } });
+  const sh = ss.getSheetByName('2026 출석현황');
+  const h2 = Array.from({ length: 30 }, (_, c) => sh.value(2, c + 1));
+  const rowOf = (n) => { for (let r = 5; r < 20; r++) if (sh.value(r, 2) === n) return r; return -1; };
+  const c104 = h2.indexOf('10/4') + 1, c1122 = h2.indexOf('11/22') + 1;
+  expect(sh.value(rowOf('가하늘'), 1)).toBe('가목장');
+  expect([sh.value(rowOf('가하늘'), c104), sh.value(rowOf('가하늘'), c1122)]).toEqual(['출', '출']);   // 목자 X여도 출결버스 출석이면 '출'
+  expect(sh.value(rowOf('나하늘'), c1122)).toBe('O');
+  expect(sh.value(rowOf('다예전'), 1)).toBe('기타');                                   // 앱 명단에 없는 사람은 이름 그대로 '기타' 줄
+  expect(sh.value(rowOf('다예전'), c104)).toBe('출');
+});
+
+test('출결버스 기록: 탭이 없으면 예전과 똑같고, 지난 연도 표는 내용이 그대로면 다시 그리지 않는다', () => {
+  const cb = [HIST_HEAD, ['가하늘', '', '', 1, '2023-05-07']];
+  const ss = makeSpreadsheet(['출결버스 기록'], { '출결버스 기록': cb });
+  const opt = { groups: [], collections: { members: [{ id: 'a', name: '가하늘' }], welcome: [], contacts: [] } };
+  const c1 = run(ss, [], opt);
+  const old = ss.getSheetByName('2023 출석현황');
+  old.cells['1,1'] = '표시';                     // 다시 그리면 지워지는 표시
+  run(ss, [], { ...opt, props: c1.props });
+  expect(ss.getSheetByName('2023 출석현황').cells['1,1']).toBe('표시');
+  const plain = makeSpreadsheet();
+  run(plain, records);
+  expect(plain.getSheetByName('2023 출석현황')).toBeFalsy();
+});
+
+test('메뉴: 교인 명단의 기준은 "메인" 탭이라, 지운 탭을 쓰던 예전 가져오기 메뉴(전체인원·출결버스 가져오기)는 없다', () => {
+  const ctx = makeAppsScriptGlobals({ ss: makeSpreadsheet() });
+  const items = [];
+  const menu = { addItem(label, fn) { items.push([label, fn]); return menu; }, addSeparator() { return menu; }, addToUi() { return menu; } };
+  ctx.SpreadsheetApp.getUi = () => ({ createMenu: () => menu });
+  vm.createContext(ctx); vm.runInContext(code, ctx);
+  ctx.onOpen();
+  const fns = items.map(i => i[1]);
+  expect(fns).toContain('updateAttendanceSheet');
+  expect(fns).toContain('mergeSuffixDuplicates');
+  expect(fns).not.toContain('importRoster');
+  expect(fns).not.toContain('importCheckbus');
+  for (const f of fns) expect(typeof ctx[f]).toBe('function');                  // 메뉴에 있는 기능은 모두 실제로 있어요
+});

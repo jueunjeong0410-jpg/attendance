@@ -22,8 +22,8 @@
  *   3) 주일 15:30 무렵, 17:30 무렵 한 번 더: 목자 체크 ↔ 새가족팀 체크가 다른 목장 → 그 목장 목자 채널 + 새가족팀 채널
  *      전체 요약(어느 목장이 안 냈는지)은 관리자에게   스크립트 속성 REMIND_EMAILS / REMIND_PUSH
  *   _EMAILS 는 메일 주소(쉼표로 여러 명), _PUSH 는 ntfy 앱의 비밀 채널 이름이에요. 비워 두면 그 방법은 안 보내요.
- * 출결버스 가져오기: '출결버스 가져오기' 탭에 출결버스 월별 출결조회 표를 붙여 넣고 메뉴를 누르면
- *   주일 출석이 새가족팀 출석 체크로 들어가요(공식 출석에 반영).
+ * 교인 명단의 기준은 '메인' 탭이에요(업데이트할 때마다 앱과 맞춰요).
+ * 출결버스 예전 출석은 '출결버스 기록' 탭에 있고, 연도별 출석현황 표에 '출'로 보여요.
  *
  * 주의: 연도별 출석현황 시트와 분기별통계 탭은 업데이트할 때마다 새로 그려져요. 직접 적은 내용은 지워져요.
  */
@@ -39,8 +39,6 @@ function onOpen() {
     .addItem('1시간마다 자동 업데이트 켜기', 'turnOnHourlyUpdate')
     .addItem('알림 예약 켜기 (주일 15:30·17:30, 월말 생일자)', 'turnOnSundayReminder')
     .addSeparator()
-    .addItem('교인 명단 가져오기 (전체인원 탭 → 앱)', 'importRoster')
-    .addItem('출결버스 출석 가져오기 (출결버스 가져오기 탭 → 앱)', 'importCheckbus')
     .addItem('알림 시험 보내기', 'testAlerts')
     .addSeparator()
     .addItem('알림 채널 만들기·확인 (목장 1~15번 + 새가족팀)', 'setupMokjaAlerts')
@@ -96,13 +94,23 @@ function updateAttendanceSheet() {
     writeTable_(HISTORY_SHEET, '연도별 목장 소속', hist.head, hist.rows);
   }
   if (alertSheet_()) writeMokjaSheet_(mokjaTopics_(false), groups, thisYear);   // 목장 이름 연결 상태만 새로 확인
-  yearsToWrite(records, thisYear).forEach(function (y, i) {
+  // 출결버스 예전 기록은 연도별 표에만 '출'로 더해요(현장 출석과 같은 자리)
+  var cbHistory = [];
+  try { cbHistory = readCheckbusHistory_(members); } catch (e) { console.error('출결버스 기록 읽기 실패: ' + e); }
+  var gridWelcomes = mergeWelcomes(welcomes, cbHistory);
+  var gp = PropertiesService.getScriptProperties();
+  yearsToWrite(records.concat(cbHistory), thisYear).forEach(function (y, i) {
     var yearRecords = records.filter(function (r) { return String(r.date || '').slice(0, 4) === String(y); });
     // 목장은 해마다 새로 짜요. 그 해 목장만 쓰고, 다른 해 목장 이름은 기록에 남은 이름 그대로 둬요
     var yearGroups = groups.filter(function (g) { return groupYear(g) === y; });
-    var yearWelcomes = welcomes.filter(function (w) { return String(w.date || '').slice(0, 4) === String(y); });
+    var yearWelcomes = gridWelcomes.filter(function (w) { return String(w.date || '').slice(0, 4) === String(y); });
     // 올해 표에만 '기타' 줄에 목장 없는 교인 명단 전체를 넣어요(지난 연도 표는 그해 기록 그대로)
-    var sh = writeSheet_(buildGrid(yearGroups, yearRecords, y + '년 청년부 출석', yearWelcomes, members, y === thisYear), sheetNameForYear(y));
+    // 그해 목장이 하나도 없으면(앱 쓰기 전 해) 목장 칸에 '출결버스'라고 적어요
+    var grid = buildGrid(yearGroups, yearRecords, y + '년 청년부 출석', yearWelcomes, members, y === thisYear, yearGroups.length ? '기타' : '출결버스');
+    var name = sheetNameForYear(y), sh = ss.getSheetByName(name);
+    // 지난 연도 표는 내용이 그대로면 다시 그리지 않아요(시간 절약)
+    var key = 'GRID_HASH_' + y, hash = String(hashText_(JSON.stringify(grid)));
+    if (y === thisYear || !sh || gp.getProperty(key) !== hash) { sh = writeSheet_(grid, name); gp.setProperty(key, hash); }
     ss.setActiveSheet(sh); ss.moveActiveSheet(Math.min(i + 1 + front, ss.getSheets().length));   // 분기별통계·새가족 다음, 최신 연도부터
   });
 }
@@ -220,6 +228,46 @@ function drawQuarterCharts_(sh, c) {
 var LEGACY_YEAR = 2026;   // 연도 표시가 없는 예전 목장은 2026년 목장
 function groupYear(g) { return Number(g.year) || LEGACY_YEAR; }
 function sheetNameForYear(y) { return y + ' ' + SHEET_NAME; }
+
+/* ---------- 출결버스 기록 (앱 전에 쓰던 출결버스의 예전 출석) ----------
+ * '출결버스 기록' 탭: 1줄은 머리글, A열 이름(동명이인은 '나동명05'처럼 생년 두 자리), E열 출석한 날짜들(쉼표로 구분, 2020-07-12 꼴)
+ * 이 기록은 연도별 출석현황 표에만 '출'로 보여요. 앱(Firebase)에는 넣지 않아서 새가족 통계·알림은 그대로예요.
+ * 개인정보라 이 탭은 비공개 시트에만 있어요(코드·GitHub에는 없어요).
+ */
+var CB_HISTORY_SHEET = '출결버스 기록';
+// 순수 계산(테스트 대상): 표 → 현장 출석과 같은 꼴 [{ date, checked: { 교인id: { name } } }]
+function checkbusHistoryWelcomes(rows, members) {
+  var uniq = uniqueNames(members || []), byDate = {};
+  (rows || []).slice(1).forEach(function (r) {
+    var name = String(r[0] == null ? '' : r[0]).trim();
+    if (!name) return;
+    var id = uniq[name] || ('cb:' + name);   // 앱 교인 명단에서 못 찾으면 이름만으로 보여요
+    String(r[4] == null ? '' : r[4]).split(/[,\s]+/).forEach(function (d) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+      (byDate[d] = byDate[d] || {})[id] = { name: name };
+    });
+  });
+  return Object.keys(byDate).sort().map(function (d) { return { date: d, checked: byDate[d] }; });
+}
+// 같은 날 현장 출석 두 가지(앱 새가족팀 체크 + 출결버스)를 합쳐요. 원래 목록은 바꾸지 않아요
+function mergeWelcomes(a, b) {
+  var by = {};
+  [].concat(a || [], b || []).forEach(function (w) {
+    if (!w || !w.date) return;
+    var cur = by[w.date] || (by[w.date] = { date: w.date, checked: {} });
+    Object.keys(w.checked || {}).forEach(function (id) { if (!cur.checked[id]) cur.checked[id] = w.checked[id]; });
+  });
+  return Object.keys(by).sort().map(function (d) { return by[d]; });
+}
+function hashText_(s) {
+  var h = 0;
+  for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+function readCheckbusHistory_(members) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(CB_HISTORY_SHEET);
+  return sh ? checkbusHistoryWelcomes(sh.getDataRange().getValues(), members) : [];
+}
 
 // 기록이 있는 연도 + 올해(기록이 없어도 빈 표를 만들어 둠), 최신 연도부터
 function yearsToWrite(records, thisYear) {
@@ -341,7 +389,8 @@ function sundaysOfMonth_(ym) {
 
 // welcomes(선택): 새가족팀·출결버스 출석 체크, members(선택): 교인 명단 → '출'(현장 출석) 표시와 '기타' 줄
 // withRoster(선택): true면 '기타' 줄에 출석 기록이 없어도 어느 목장에도 없는 교인(떠남 제외)을 모두 넣어요
-function buildGrid(groups, records, title, welcomes, members, withRoster) {
+// otherLabel: 목장 줄에 없는 사람이 들어가는 줄의 목장 칸 이름 (기본 '기타')
+function buildGrid(groups, records, title, welcomes, members, withRoster, otherLabel) {
   welcomes = welcomes || [];
   var uniq = members ? uniqueNames(members) : {};
   var welBy = {};
@@ -404,7 +453,7 @@ function buildGrid(groups, records, title, welcomes, members, withRoster) {
     });
   }
   extraOrder.sort(function (a, b) { return String(extra[a]).localeCompare(String(extra[b]), 'ko'); })
-    .forEach(function (id) { rows.push({ gid: '_none', group: '기타', name: extra[id], mid: id }); });
+    .forEach(function (id) { rows.push({ gid: '_none', group: otherLabel || '기타', name: extra[id], mid: id }); });
 
   // 열: 기록이 있는 달마다 그 달의 주일 + (주일이 아닌 날 기록), 마지막 기록 날짜까지
   var months = {};
