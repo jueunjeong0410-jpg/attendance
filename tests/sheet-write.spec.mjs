@@ -649,3 +649,86 @@ test('교적부 탭: 목원 정보(군입대·제대·결혼·목자 메모)도 
   expect([9, 10, 11, 12].map(c => r.value(2, c))).toEqual(['군입대', '제대', '결혼', '목자 메모']);
   expect([9, 10, 11, 12].map(c => r.value(3, c))).toEqual(['2026-03-02', '2027-09-01', '', '가하늘 장기결석 사유: 군 복무']);
 });
+
+test('목자는 출석현황 "기타" 줄에 넣지 않고(교적부에만), "메인" 탭이 있으면 언제나 맨 앞', () => {
+  const ss = makeSpreadsheet(['분기별통계', '메인']);
+  const gs = [{ id: 'g01', name: '정주은', leader: '정주은', order: 1, members: [{ name: '가하늘', mid: 'a' }] }];
+  const ms = [{ id: 'l', name: '정주은' }, { id: 'a', name: '가하늘' }, { id: 'x', name: '나미배정' }];
+  const wel = [{ id: '2026-11-22', date: '2026-11-22', checked: { l: { name: '정주은' }, x: { name: '나미배정' } } }];
+  run(ss, [], { groups: gs, collections: { members: ms, welcome: wel, contacts: [] }, password: false });
+  const sh = ss.getSheetByName('2026 출석현황');
+  const etc = []; for (let r = 5; r < 20; r++) if (sh.value(r, 1) === '기타') etc.push(sh.value(r, 2));
+  expect(etc).toEqual(['나미배정']);
+  expect(ss.sheets.slice(0, 4).map(s => s.name)).toEqual(['메인', '분기별통계', '새가족', '2026 출석현황']);
+  const book = ss.getSheetByName('교적부'); const names = []; for (let r = 3; r < 8; r++) if (book.value(r, 1)) names.push(book.value(r, 1));
+  expect(names).toContain('정주은');
+});
+
+/* ---------- '메인' ↔ 앱 교인 명단 동기화 ---------- */
+const MAIN_HEAD = ['', '생년월일', '성별', '연락처', '주소', '직업', '세례 유무', '세례일자', '교회명/집례목사', '등록일', '사진', '가족관계', '비고'];
+const mainRow = (name, birth, phone, addr, reg = '') => [name, birth, '', phone, addr, '', '', '', '', reg, '', '', ''];
+function mainCtx(rows, members, contacts, props = {}) {
+  const ss = makeSpreadsheet(['메인'], { '메인': [MAIN_HEAD, ...rows] });
+  const c = makeAppsScriptGlobals({ ss, groups: [], collections: { members, contacts, welcome: [], photos: [] }, props });
+  vm.createContext(c); vm.runInContext(code, c);
+  return { c, ss };
+}
+const writesOf = (c) => c.commits.flatMap(x => x.writes).map(w => [w.update.name.split('/documents/')[1], w.update.fields]);
+
+test('메인 동기화: 메인에만 있는 사람은 앱에 추가(재적), 같은 사람(이름+생년월일)은 그대로, 메인이 첫 번째 탭', () => {
+  const { c, ss } = mainCtx([mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1'), mainRow('나새로', '2001-03-04', '01033334444', '가짜시 2', '2026-04-12')],
+    [{ id: 'm_19960215_가하늘', name: '가하늘', birthYear: 1996 }], [{ id: 'm_19960215_가하늘', phone: '010-1111-2222', address: '가짜시 1', birth: '1996-02-15' }]);
+  c.updateAttendanceSheet();
+  const w = writesOf(c);
+  expect(w.filter(([p]) => p.startsWith('members/')).map(([p]) => p)).toEqual(['members/m_20010304_나새로']);
+  const nm = w.find(([p]) => p === 'members/m_20010304_나새로')[1];
+  expect(nm.status).toEqual({ stringValue: 'active' });
+  expect(nm.registeredAt).toEqual({ stringValue: '2026-04-12' });
+  expect(w.find(([p]) => p === 'contacts/m_20010304_나새로')[1].phone).toEqual({ stringValue: '010-3333-4444' });
+  expect(w.some(([p]) => p === 'contacts/m_19960215_가하늘')).toBe(false);          // 같으면 안 건드려요
+  expect(ss.sheets[0].name).toBe('메인');
+});
+
+test('메인 동기화: 연락처·주소는 시트에서 바뀌면 시트 → 앱, 앱에서만 바뀌면 앱 → 시트(앞의 0 유지)', () => {
+  const id = 'm_19960215_가하늘', mem = [{ id, name: '가하늘', birthYear: 1996 }];
+  // 1번째: 처음엔 메인이 기준
+  let r = mainCtx([mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1')], mem, [{ id, phone: '010-9999-0000', address: '가짜시 1', birth: '1996-02-15' }]);
+  r.c.updateAttendanceSheet();
+  expect(writesOf(r.c).find(([p]) => p === 'contacts/' + id)[1].phone).toEqual({ stringValue: '010-1111-2222' });
+  const props = r.c.props;
+  // 2번째: 앱에서 주소만 바꿈 → 시트 주소 칸에 적어요
+  r = mainCtx([mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1')], mem, [{ id, phone: '010-1111-2222', address: '새주소 5', birth: '1996-02-15' }], props);
+  r.c.updateAttendanceSheet();
+  expect(r.ss.getSheetByName('메인').value(2, 5)).toBe('새주소 5');
+  expect(writesOf(r.c).some(([p]) => p === 'contacts/' + id)).toBe(false);
+  // 3번째: 시트에서 전화번호를 바꿈 → 앱으로
+  r = mainCtx([mainRow('가하늘', '1996-02-15', '01055556666', '새주소 5')], mem, [{ id, phone: '010-1111-2222', address: '새주소 5', birth: '1996-02-15' }], r.c.props);
+  r.c.updateAttendanceSheet();
+  expect(writesOf(r.c).find(([p]) => p === 'contacts/' + id)[1].phone).toEqual({ stringValue: '010-5555-6666' });
+  // 4번째: 앱에서 전화번호 바꿈 → 시트엔 '01077778888 (글자로)
+  r = mainCtx([mainRow('가하늘', '1996-02-15', '01055556666', '새주소 5')], mem, [{ id, phone: '010-7777-8888', address: '새주소 5', birth: '1996-02-15' }], r.c.props);
+  r.c.updateAttendanceSheet();
+  expect(r.ss.getSheetByName('메인').value(2, 4)).toBe("'01077778888");
+});
+
+test('메인 동기화: 앱에서 새가족 등록한 사람은 메인 맨 아래에 한 줄 추가(비고 "앱에서 등록"), 기존 교인은 안 붙여요', () => {
+  const { c, ss } = mainCtx([mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1')],
+    [{ id: 'm_19960215_가하늘', name: '가하늘' }, { id: 'm_20030405_신소망', name: '신소망', isNew: true, registeredAt: '2026-12-27', status: 'active' }, { id: 'm_20010101_오래된', name: '오래된' }],
+    [{ id: 'm_20030405_신소망', phone: '010-5555-6666', address: '가짜구 2', birth: '2003-04-05', memo: '친구 소개' }]);
+  c.updateAttendanceSheet();
+  const sh = ss.getSheetByName('메인');
+  expect([1, 2, 4, 5, 10, 13].map(k => sh.value(3, k))).toEqual(['신소망', '2003-04-05', "'01055556666", '가짜구 2', '2026-12-27', '앱에서 등록 · 친구 소개']);
+  expect(sh.value(4, 1)).toBeUndefined();                                          // 오래된(새가족 아님)은 안 붙여요
+});
+
+test('메인 동기화: 메인 사진 칸의 셀 이미지는 앱 사진 주소로 (앱에서 올린 사진은 그대로)', () => {
+  const id = 'm_19960215_가하늘';
+  const ss = makeSpreadsheet(['메인'], { '메인': [MAIN_HEAD, mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1')] });
+  ss.getSheetByName('메인').getRange(2, 11).setValue({ getContentUrl: () => 'https://lh3.googleusercontent.com/fake-photo' });
+  const c = makeAppsScriptGlobals({ ss, groups: [], collections: { members: [{ id, name: '가하늘' }], contacts: [{ id, phone: '010-1111-2222', address: '가짜시 1', birth: '1996-02-15' }], welcome: [], photos: [{ id, data: 'data:image/jpeg;base64,AAAA' }] } });
+  vm.createContext(c); vm.runInContext(code, c);
+  c.updateAttendanceSheet();
+  const f = writesOf(c).find(([p]) => p === 'photos/' + id)[1];
+  expect(f.url).toEqual({ stringValue: 'https://lh3.googleusercontent.com/fake-photo' });
+  expect(f.data).toEqual({ stringValue: 'data:image/jpeg;base64,AAAA' });
+});
