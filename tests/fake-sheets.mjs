@@ -37,6 +37,15 @@ function makeSheet(name) {
     newChart() { const spec = { opts: {}, ranges: [] }; const b = { setChartType: (t) => { spec.type = t; return b; }, addRange: (r) => { spec.ranges.push(r.where); return b; },
       setNumHeaders: () => b, setPosition: (r, c) => { spec.pos = [r, c]; return b; }, setOption: (k, v) => { spec.opts[k] = v; return b; }, build: () => spec }; return b; },
     value(r, c) { return sh.cells[r + ',' + c]; },
+    // 칸 내용으로 계산: 마지막 줄·열, 표 전체, 줄 지우기(아래 줄이 한 칸씩 올라와요)
+    getLastRow() { return Object.keys(sh.cells).reduce((a, k) => Math.max(a, Number(k.split(',')[0])), 0); },
+    getLastColumn() { return Object.keys(sh.cells).reduce((a, k) => Math.max(a, Number(k.split(',')[1])), 0); },
+    getDataRange() { const nr = sh.getLastRow(), nc = sh.getLastColumn(); return makeRange(sh, 1, 1, Math.max(nr, 1), Math.max(nc, 1)); },
+    deleteRow(r) {
+      const next = {};
+      Object.entries(sh.cells).forEach(([k, v]) => { const [y, x] = k.split(',').map(Number); if (y < r) next[k] = v; else if (y > r) next[(y - 1) + ',' + x] = v; });
+      sh.cells = next; sh.deleted = (sh.deleted || 0) + 1;
+    },
   };
   return sh;
 }
@@ -64,7 +73,13 @@ function makeRange(sh, r, c, nr, nc) {
 }
 
 export function makeSpreadsheet(existingSheetNames = [], sheetValues = {}) {
-  const withData = (n) => { const sh = makeSheet(n); sh.getDataRange = () => ({ getValues: () => sheetValues[n] || [] }); return sh; };
+  // 처음 내용이 있는 탭: 칸에 미리 채워 두고, 표 전체 읽기는 지금 칸 내용 그대로
+  const withData = (n) => { const sh = makeSheet(n);
+    (sheetValues[n] || []).forEach((row, i) => row.forEach((x, j) => { if (x !== '' && x != null) sh.cells[(i + 1) + ',' + (j + 1)] = x; }));
+    const w = Math.max(0, ...(sheetValues[n] || []).map(r => r.length));
+    const base = sh.getDataRange;
+    sh.getDataRange = () => { const nr = sh.getLastRow(), nc = Math.max(sh.getLastColumn(), w); if (!nr) return { getValues: () => [] }; return makeRange(sh, 1, 1, nr, nc); };
+    void base; return sh; };
   const ss = {
     sheets: existingSheetNames.map(withData),
     active: null,

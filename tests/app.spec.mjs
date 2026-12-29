@@ -1138,3 +1138,109 @@ test('교인 카드 사진: 앱에서 올린 사진이 없으면 "메인" 시트
   await expect(page.locator('#mCard .photo img')).toHaveAttribute('src', 'https://lh3.googleusercontent.com/fake-photo');
   await expect(page.locator('#mCard')).not.toContainText('본인 동의');
 });
+
+/* ---------- 목원 정보: 성별에 따라 (남: 군입대·제대·결혼, 여: 결혼만) · 괄호 붙은 이름도 연결 ---------- */
+test('목원 정보: 여자는 결혼 날짜만, 남자·성별 모름은 군입대·제대도 보여요. "나하늘(군)"처럼 괄호가 붙어도 연결돼요', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-27T10:00:00+09:00') });
+  const ms = { a: { name: '가하늘', gender: '남' }, b: { name: '나결혼', gender: '여' }, c: { name: '다모름' }, d: { name: '라군인', gender: '남' } };
+  const gs = { g01: { id: 'g01', year: 2026, name: '소망길', leader: '소망길', order: 1, members: [{ name: '가하늘' }, { name: '나결혼' }, { name: '다모름' }, { name: '라군인(군)' }] } };
+  await seed(page, { members: ms, groups: gs, notes: { b: { enlist: '', discharge: '', married: '2026-05-09', memo: '' } } });
+  await login(page, EDIT_PW);
+  await page.goto('/#check');
+  await page.click('#cTabI');
+  await expect(page.locator('#nList .wname')).toHaveCount(4);
+  await expect(page.locator('#nList [data-nopen="d"]')).toBeEnabled();                    // 괄호 메모가 붙어도 연결
+  await page.click('#nList [data-nopen="b"]');
+  await expect(page.locator('#nEn')).toHaveCount(0);
+  await expect(page.locator('#nDi')).toHaveCount(0);
+  await expect(page.locator('#nMa')).toHaveValue('2026-05-09');
+  await page.fill('#nMemo', '가짜 메모');
+  await page.click('#nSave');
+  await expect(page.locator('#toast')).toHaveText('저장했어요');
+  const b = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')).notes.b);
+  expect([b.enlist, b.discharge, b.married, b.memo]).toEqual(['', '', '2026-05-09', '가짜 메모']);
+  await page.click('#nList [data-nopen="a"]');
+  await expect(page.locator('#nEn')).toBeVisible();
+  await expect(page.locator('#nDi')).toBeVisible();
+  await page.click('#nCancel');
+  await page.click('#nList [data-nopen="c"]');
+  await expect(page.locator('#nEn')).toBeVisible();                                       // 성별을 모르면 모두
+});
+
+/* ---------- 목장 배치 (새가족팀) ---------- */
+const PM = { a: { name: '가하늘' }, b: { name: '나미배정' }, c: { name: '다쉼표', status: 'break' }, d: { name: '라퇴원', status: 'left' }, l: { name: '마목자' }, e: { name: '바은혜' } };
+const PG = { '2026_g01': { id: '2026_g01', year: 2026, name: '소망길', leader: '마목자', order: 1, members: [{ name: '가하늘', mid: 'a' }] },
+  '2026_g02': { id: '2026_g02', year: 2026, name: '은혜길', leader: '', order: 2, members: [{ name: '바은혜' }] } };
+async function openPlace(page, data = {}) {
+  await page.clock.install({ time: new Date('2026-12-27T10:00:00+09:00') });
+  await seed(page, { members: PM, groups: PG, ...data });
+  await login(page, NF_PW);
+  await page.goto('/#welcome');
+  await page.click('#wTabP');
+}
+const demoGroups = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('demo')).groups);
+test('목장 배치: 미배정(재적·장기결석자, 목자·퇴원 빼고)을 보고, 이름을 눌러 목장으로 옮겨요', async ({ page }) => {
+  await openPlace(page);
+  await expect(page.locator('#pBody h3').first()).toContainText('미배정');
+  const un = page.locator('#pBody .panel').first().locator('.pchip');
+  await expect(un).toHaveText(['나미배정', '다쉼표 장기결석']);                             // 가나다순, 목자·이미 배치·퇴원은 없어요
+  await page.click('[data-pp="b"]');
+  await expect(page.locator('#pMove')).toContainText('나미배정');
+  await page.selectOption('#pTo', '2026_g02');
+  await page.click('#pGo');
+  await expect(page.locator('#toast')).toHaveText('나미배정 → 은혜길');
+  const g = await demoGroups(page);
+  expect(g['2026_g02'].members).toEqual([{ name: '바은혜' }, { name: '나미배정', mid: 'b' }]);
+  await expect(page.locator('#pBody .panel').first().locator('.pchip')).toHaveText(['다쉼표 장기결석']);
+});
+
+test('목장 배치: 연중에 다른 목장으로 옮기면 원래 목장 명단에서 빠지고(지난 출석 기록은 그대로), 미배정으로도 보낼 수 있어요', async ({ page }) => {
+  const att = { '2026-12-20_2026_g01': { date: '2026-12-20', gid: '2026_g01', groupName: '소망길', present: ['가하늘'], worship: [], absent: [] } };
+  await openPlace(page, { att });
+  await page.click('[data-pp="a"]');
+  await page.selectOption('#pTo', '2026_g02');
+  await page.click('#pGo');
+  await expect(page.locator('#toast')).toHaveText('가하늘 → 은혜길');
+  let g = await demoGroups(page);
+  expect(g['2026_g01'].members).toEqual([]);
+  expect(g['2026_g02'].members.map(m => m.name)).toEqual(['바은혜', '가하늘']);
+  const a = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')).att['2026-12-20_2026_g01']);
+  expect(a.present).toEqual(['가하늘']);                                                    // 지난 기록은 그때 목장 그대로
+  await page.click('[data-pp="a"]');
+  await page.click('#pOut');
+  g = await demoGroups(page);
+  expect(g['2026_g02'].members.map(m => m.name)).toEqual(['바은혜']);
+  await expect(page.locator('#pBody .panel').first().locator('.pchip')).toContainText(['가하늘']);
+});
+
+test('목장 배치: 다음 해(2027) 목장은 올해 목장을 그대로 복사해서 미리 짜고, 이름·목자를 바꿔요. 올해 목장은 그대로', async ({ page }) => {
+  await openPlace(page);
+  await page.click('[data-py="2027"]');
+  await expect(page.locator('#pBody .empty')).toContainText('2027년 목장이 아직 없어요');
+  await page.click('#pCopy');
+  await page.click('#cfmY');
+  await expect(page.locator('#toast')).toHaveText('2027년 목장 2개를 만들었어요');
+  let g = await demoGroups(page);
+  expect(g['2027_g01']).toMatchObject({ year: 2027, name: '소망길', leader: '마목자', members: [{ name: '가하늘', mid: 'a' }] });
+  expect(g['2027_g02']).toMatchObject({ year: 2027, name: '은혜길' });
+  await page.click('[data-pe="2027_g02"]');
+  await page.fill('#pgN', '기쁨길');
+  await page.fill('#pgL', '바은혜');
+  await page.click('#pgS');
+  await expect(page.locator('#toast')).toHaveText('저장했어요');
+  g = await demoGroups(page);
+  expect([g['2027_g02'].name, g['2027_g02'].leader]).toEqual(['기쁨길', '바은혜']);
+  expect([g['2026_g02'].name, g['2026_g02'].leader]).toEqual(['은혜길', '']);               // 올해 목장은 그대로
+  await page.click('#pNew');
+  await expect(page.locator('#toast')).toHaveText('목장을 만들었어요. 이름과 목자를 정해 주세요');
+  g = await demoGroups(page);
+  expect(Object.values(g).filter(x => x.year === 2027).length).toBe(3);
+});
+
+test('목장 배치: 목자·보기 계정에는 새가족 탭(목장 배치)이 없어요', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-27T10:00:00+09:00') });
+  await seed(page, { members: PM, groups: PG });
+  await login(page, EDIT_PW);
+  await page.goto('/#welcome');
+  await expect(page.locator('#wTabP')).toHaveCount(0);
+});
