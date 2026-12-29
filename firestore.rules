@@ -81,6 +81,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // 사진 (교인 카드). 새가족팀만 보고 올려요. 작게 줄인 JPEG 한 장(약 200KB 이하), 지우기는 빈 값으로
+    match /photos/{id} {
+      allow read: if isNF();
+      allow create, update: if isNF()
+        && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
+        && request.resource.data.data is string && request.resource.data.data.size() <= 200000
+        && (request.resource.data.data == '' || request.resource.data.data[0:23] == 'data:image/jpeg;base64,')
+        && str(request.resource.data.get('updatedAt', ''), 30)
+        && existsAfter(/databases/$(database)/documents/members/$(id));
+      allow delete: if false;
+    }
+
     // 연락처 (전화번호·주소·생일). 새가족팀만
     match /contacts/{id} {
       allow read: if isNF();
