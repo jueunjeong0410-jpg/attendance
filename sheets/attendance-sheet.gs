@@ -839,9 +839,15 @@ function planMainSync(rows, members, contacts, base) {
     if (fp !== ap || fa !== aa || (birth && !ac.birth)) plan.contacts.push({ id: id, contact: { phone: fp, address: fa, birth: ac.birth || birth, memo: ac.memo || '' } });
     plan.base[id] = { phone: fp, address: fa, status: fst };
   });
+  // 지난번엔 메인에 있었는데 이번엔 없는 사람 = 메인에서 줄을 지운 사람: 기억해 두고(removed) 다시 붙이지 않아요
+  Object.keys(base).forEach(function (id) {
+    if (plan.matched[id] || !byId[id]) return;
+    var o = {}; Object.keys(base[id] || {}).forEach(function (k) { o[k] = base[id][k]; }); o.removed = true;
+    plan.base[id] = o;
+  });
   // 앱에서 새가족으로 등록했는데 메인에 없는 사람 → 메인에 한 줄
   members.forEach(function (m) {
-    if (!m.isNew || plan.matched[m.id] || (m.status || 'active') === 'left') return;
+    if (!m.isNew || plan.matched[m.id] || (m.status || 'active') === 'left' || base[m.id]) return;
     var ac = contacts[m.id] || {}, line = new Array(Math.max(c.width, 1)).fill('');
     line[c.name] = m.name;
     if (c.birth >= 0) line[c.birth] = ac.birth || '';
@@ -1003,13 +1009,15 @@ function mergeSuffixDuplicates() {
 function byIdExists_(members, id) { return members.some(function (m) { return m.id === id; }); }
 
 /* ---------- '메인'에서 지운 교인 → 앱에서도 지우기 ----------
- * '메인'이 기준이라, 메인에서 줄을 지운 사람(앱에서 새가족 등록한 사람·퇴원생은 빼고)을 앱에서도 지워요.
+ * '메인'이 기준이라, 메인에서 줄을 지운 사람(퇴원생과 아직 메인에 안 들어간 새가족은 빼고)을 앱에서도 지워요.
  * 교인·연락처·사진·목원 정보를 지우고, 올해·다음 해 목장 명단에서도 빼요. 지난 출석 기록의 이름은 그대로 남아요.
  * 지우기 전에 이름과 인원수를 보여 주고 '예'를 눌러야 지워요. */
-function planMainCleanup(rows, members, groups, thisYear) {
+function planMainCleanup(rows, members, groups, thisYear, base) {
+  base = base || {};
   var matched = planMainSync(rows, members, {}, {}).matched, out = { deletes: [], groupFix: [] };
   members.forEach(function (m) {
-    if (matched[m.id] || m.isNew || (m.status || 'active') === 'left') return;
+    // 앱에서 등록한 새가족은 메인에 한 번 들어갔다가 지워졌을 때만(아직 메인에 안 들어간 사람은 그대로)
+    if (matched[m.id] || (m.status || 'active') === 'left' || (m.isNew && !base[m.id])) return;
     out.deletes.push(m);
   });
   var gone = {};
@@ -1029,7 +1037,7 @@ function cleanupNotInMain() {
   if (!sh) throw new Error("'" + MAIN_SHEET + "' 탭이 없어요.");
   var members = listDocs_(p, auth, 'members'), groups = listDocs_(p, auth, 'groups');
   var thisYear = Number(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy'));
-  var plan = planMainCleanup(sh.getDataRange().getValues(), members, groups, thisYear);
+  var plan = planMainCleanup(sh.getDataRange().getValues(), members, groups, thisYear, loadMainBase_() || {});
   var ui = SpreadsheetApp.getUi(), dups = dupNameSet(members);
   if (!plan.deletes.length) { ui.alert('앱에만 있는 교인이 없어요.'); return '0명'; }
   var names = plan.deletes.map(function (m) { return nameLabel(m, dups); }).join(', ');
