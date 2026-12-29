@@ -1082,3 +1082,49 @@ test('생일 칸은 새가족팀만 (생년월일은 새가족팀만 읽을 수 
   expect(r).toBe('permission-denied');
   await expect(page.locator('#wTabB')).toHaveCount(0);
 });
+
+/* ---------- 목원 정보 (목자): 군입대·제대·결혼 날짜, 메모 ---------- */
+const NM = { a: { name: '가하늘', birthYear: 1996 }, b: { name: '나목원', birthYear: 1999 } };
+const NG = { g01: { id: 'g01', name: '정주은', leader: '정주은', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나목원' }, { name: '다연결안됨' }] } };
+test('목원 정보: 목자가 [목원 정보]에서 군입대·제대·결혼 날짜와 메모를 적고 저장, 배지로 보인다', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-27T10:00:00+09:00') });
+  await seed(page, { members: NM, groups: NG });
+  await login(page, EDIT_PW);
+  await page.goto('/#check');
+  await page.click('#cTabI');
+  await expect(page.locator('#nList .wname')).toHaveCount(3);
+  await expect(page.locator('#nList .wname').nth(2)).toBeDisabled();                     // 교인 명단과 연결 안 된 사람
+  await page.click('#nList [data-nopen="a"]');
+  await page.fill('#nEn', '2026-12-01');
+  await page.fill('#nDi', '2026-11-01');
+  await page.click('#nSave');
+  await expect(page.locator('#nMsg')).toHaveText('제대일이 입대일보다 앞이에요');
+  await page.fill('#nDi', '2028-06-01');
+  await page.fill('#nMa', '2026-05-09');
+  await page.fill('#nMemo', '가하늘 장기결석 사유: 군 복무');
+  await page.click('#nSave');
+  await expect(page.locator('#toast')).toHaveText('저장했어요');
+  const d = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')).notes.a);
+  expect([d.enlist, d.discharge, d.married, d.memo]).toEqual(['2026-12-01', '2028-06-01', '2026-05-09', '가하늘 장기결석 사유: 군 복무']);
+  const row = page.locator('#nList [data-nopen="a"]');
+  await expect(row).toContainText('군 복무 중 · 2028.06.01 제대');
+  await expect(row).toContainText('2026.05.09 결혼');
+  await expect(row).toContainText('가하늘 장기결석 사유: 군 복무');
+  // 나목원은 하나뿐인 이름이라 자동 연결 → 적을 수 있어요
+  await expect(page.locator('#nList [data-nopen="b"]')).toBeEnabled();
+  await page.click('#cTabC');
+  await expect(page.locator('.members .m')).toHaveCount(3);                               // 출석 체크 화면으로 돌아옴
+});
+
+test('목원 정보: 새가족팀 교인 카드에도 보이고, 보기 권한은 적을 수 없다', async ({ page }) => {
+  await seed(page, { members: NM, groups: NG, notes: { a: { enlist: '2026-03-02', discharge: '', married: '', memo: '가하늘 장기결석 사유: 군 복무', updatedAt: '' } } });
+  await login(page, NF_PW);
+  await page.click('#tabWelcome'); await page.click('#wTabM');
+  await page.click('#mList [data-mcard="a"]');
+  await expect(page.locator('#mCard')).toContainText('군입대');
+  await expect(page.locator('#mCard')).toContainText('가하늘 장기결석 사유: 군 복무');
+  await seed(page, { members: NM, groups: NG });
+  await login(page, VIEW_PW);
+  const r = await page.evaluate(async () => { try { await window.__store.setNote('a', { memo: 'x' }); return 'ok'; } catch (e) { return e.code; } });
+  expect(r).toBe('permission-denied');
+});
