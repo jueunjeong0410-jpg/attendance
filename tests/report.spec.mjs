@@ -78,3 +78,23 @@ test('동명이인 이름표: 생년 두 자리를 붙이고, 그 이름으로 �
   expect(ms.map(m => R.nameLabel(m, d))).toEqual(['나동명01', '나동명05', '나하늘']);
   expect(R.uniqueNames(ms)).toEqual({ 나동명01: 'a', 나동명05: 'b', 나하늘: 'c' });
 });
+
+/* ---------- 4주 연속 결석 (absentStreak) ---------- */
+test('4주 연속 결석: 이번 주 처음 4주가 된 사람만, 새가족팀 체크가 있으면 출석, 장기결석자·군 복무·새가족은 빼요', () => {
+  const G = [{ id: 'g01', name: '가목장', order: 1, members: [{ name: '가목자', mid: 'm1' }, { name: '나하늘', mid: 'm2' }, { name: '다소망', mid: 'm3' },
+    { name: '라쉼표', mid: 'm4' }, { name: '마군인', mid: 'm5' }, { name: '바새가족', mid: 'm6' }, { name: '사오래', mid: 'm7' }] }];
+  const M = [{ id: 'm1', name: '가목자' }, { id: 'm2', name: '나하늘' }, { id: 'm3', name: '다소망' }, { id: 'm4', name: '라쉼표', status: 'break' },
+    { id: 'm5', name: '마군인' }, { id: 'm6', name: '바새가족', isNew: true, firstVisit: '2026-11-15' }, { id: 'm7', name: '사오래' }];
+  const D = ['2026-10-25', '2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22'];
+  const ids = { 가목자: 'm1', 나하늘: 'm2', 다소망: 'm3', 라쉼표: 'm4', 마군인: 'm5', 바새가족: 'm6', 사오래: 'm7' };
+  const all = ['나하늘', '다소망', '라쉼표', '마군인', '바새가족', '사오래'];
+  const R5 = D.map((d, i) => ({ date: d, gid: 'g01', present: i === 0 ? ['가목자', '나하늘', '다소망', '라쉼표', '마군인'] : ['가목자'], worship: [], absent: i === 0 ? ['바새가족', '사오래'] : all, ids }));
+  const W = [{ date: '2026-11-15', checked: { m3: { name: '다소망' } } }];          // 다소망은 11/15 현장 출석
+  const notes = { m5: { enlist: '2026-10-30', discharge: '' } };
+  const out = R.absentStreak(G, R5, W, M, '2026-11-22', 4, notes);
+  expect(out.map(x => x.name)).toEqual(['나하늘']);                             // 10/25 출석 → 11/1~11/22 4주 결석 (이번 주 처음)
+  expect(out[0]).toEqual({ name: '나하늘', mid: 'm2', group: '가목장', gid: 'g01' });
+  // 사오래는 5주째 결석 → 지난주에 이미 4주였으니 이번엔 안 보내요. 라쉼표(장기결석자)·마군인(군 복무)·바새가족(처음 온 지 4주 안 됨)도 빼요
+  expect(R.absentStreak(G, R5, W, M, '2026-11-29', 4, notes)).toEqual([]);     // 오늘 기록이 없으면 안 보내요
+  expect(R.absentStreak(G, R5.slice(0, 3), W, M, '2026-11-08', 4, notes)).toEqual([]);   // 기록이 4주가 안 되면 안 보내요
+});

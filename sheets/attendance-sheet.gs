@@ -81,7 +81,9 @@ function updateAttendanceSheet() {
     ss.setActiveSheet(nf); ss.moveActiveSheet(2); front = 2;
     syncNotifyConfig_(p, token);   // 새가족 알림은 앱(새가족팀 휴대폰)이 보내요. 채널 이름만 Firebase에 넣어 둬요
     // 교적부(연락처 포함)·연도별 소속: 앱에서 고친 내용이 그대로 따라와요(시트는 보기용, 직접 고친 건 덮어써져요)
-    writeTable_(BOOK_SHEET, '청년부 교적부', ROSTER_HEAD(thisYear), buildRosterRows(members, contacts, groups, thisYear));
+    var notes = {};
+    listDocs_(p, token, 'notes').forEach(function (n) { notes[n.id] = n; });
+    writeTable_(BOOK_SHEET, '청년부 교적부', ROSTER_HEAD(thisYear), buildRosterRows(members, contacts, groups, thisYear, notes));
     var hist = buildHistoryTable(members, groups);
     writeTable_(HISTORY_SHEET, '연도별 목장 소속', hist.head, hist.rows);
   }
@@ -607,7 +609,7 @@ function toFields_(o) {
 /* ---------- 교적부 · 연도별 소속 탭 ---------- */
 var BOOK_SHEET = '교적부', HISTORY_SHEET = '연도별 소속';
 var STATUS_KO = { active: '재적', 'break': '장기결석자', left: '퇴원' };
-function ROSTER_HEAD(y) { return ['이름', '생년월일', '상태', y + ' 목장', '전화번호', '주소', '등록일', '메모']; }
+function ROSTER_HEAD(y) { return ['이름', '생년월일', '상태', y + ' 목장', '전화번호', '주소', '등록일', '메모', '군입대', '제대', '결혼', '목자 메모']; }
 // 그 해 목장 배정: 교인 id → 목장 이름 (명단 연결 → 하나뿐인 이름, 목자는 '(목자)'). 앱의 yearAssign과 같은 규칙
 function yearAssignMap(members, groups, y) {
   var uniq = uniqueNames(members), map = {};
@@ -621,14 +623,16 @@ function yearAssignMap(members, groups, y) {
   return map;
 }
 // 교적부: 상태(재적 → 장기결석자 → 퇴원) · 이름 순 (순수 계산: 테스트 대상)
-function buildRosterRows(members, contacts, groups, y) {
+function buildRosterRows(members, contacts, groups, y, notes) {
+  notes = notes || {};
   var asg = yearAssignMap(members, groups, y), dups = dupNameSet(members), order = { active: 0, 'break': 1, left: 2 };
   return members.slice().sort(function (a, b) {
     return (order[a.status || 'active'] - order[b.status || 'active']) || String(a.name).localeCompare(String(b.name), 'ko') || (a.birthYear || 0) - (b.birthYear || 0);
   }).map(function (m) {
     var c = contacts[m.id] || {}, st = m.status || 'active';
     return [nameLabel(m, dups), c.birth || (m.birthYear ? String(m.birthYear) : ''), STATUS_KO[st] || st,
-      asg[m.id] || (st === 'left' ? '' : '미배정'), c.phone || '', c.address || '', m.registeredAt || '', c.memo || ''];
+      asg[m.id] || (st === 'left' ? '' : '미배정'), c.phone || '', c.address || '', m.registeredAt || '', c.memo || '']
+      .concat([(notes[m.id] || {}).enlist || '', (notes[m.id] || {}).discharge || '', (notes[m.id] || {}).married || '', (notes[m.id] || {}).memo || '']);
   });
 }
 // 연도별 소속: 이름 | 상태 | 2026 | 2027 … (그 해 목장 명단 그대로라 지난해 소속이 바뀌지 않아요)
@@ -788,7 +792,25 @@ function remindMismatch() {
   var today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
   if (Utilities.formatDate(new Date(), 'Asia/Seoul', 'u') !== '7') return 'not-sunday';
   var p = props_(), auth = auth_(p);
-  return alertMismatch_(p, auth, listDocs_(p, auth, 'groups'), listDocs_(p, auth, 'attendance'), today, mokjaTopicByName_(mokjaTopics_(false)));
+  var groups = listDocs_(p, auth, 'groups'), records = listDocs_(p, auth, 'attendance'), byName = mokjaTopicByName_(mokjaTopics_(false));
+  try { alertAbsent4_(p, auth, groups, records, today, byName); } catch (e) { console.error('4주 연속 결석 알림 실패: ' + e); }   // 실패해도 불일치 알림은 보내요
+  return alertMismatch_(p, auth, groups, records, today, byName);
+}
+/* 5) 4주 연속 결석: 주일 17:30에 이번 주 처음 4주가 된 사람을 그 목장 목자 채널로 (목원 정보 '메모'란에 사유를 적어 달라고) */
+function alertAbsent4_(p, auth, groups, records, today, byName) {
+  var notes = {};
+  listDocs_(p, auth, 'notes').forEach(function (n) { notes[n.id] = n; });
+  var list = absentStreak(groups, records, listDocs_(p, auth, 'welcome'), listDocs_(p, auth, 'members'), today, 4, notes);
+  var byG = {}, order = [];
+  list.forEach(function (x) { if (!byG[x.group]) { byG[x.group] = []; order.push(x.group); } byG[x.group].push(x.name); });
+  order.forEach(function (gname) {
+    var topic = byName[normName_(gname)];
+    if (!topic) return;
+    sendAlert_([], topic, '[청년부] ' + gLabel_(gname) + ' 4주 연속 결석 ' + byG[gname].length + '명',
+      '아래 양식대로 장기결석 사유를 ‘메모’란에 적어주세요.\n' + byG[gname].map(function (n) { return n + ' 장기결석 사유: ~~~~~~'; }).join('\n')
+      + '\n\n(앱 출석체크 → 목원 정보에서 이름을 누르면 메모란이 있어요)\n' + APP_CHECK_URL, [0, 2000, 5000]);
+  });
+  return list.length;
 }
 function alertMismatch_(p, auth, groups, records, today, byName) {
   var y = Number(today.slice(0, 4));
