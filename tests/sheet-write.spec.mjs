@@ -959,3 +959,28 @@ test('"군청년&결혼" 탭: 직접 적은 A~F열은 그대로, H열부터 목�
   run(plain, [], { groups: gs, collections: { members: ms, contacts: [], welcome: [], notes } });
   expect(plain.getSheetByName('군청년&결혼')).toBeNull();
 });
+
+test('교인 정리: 앱에서 등록한 새가족도 메인에 한 번 들어갔다가 메인에서 지우면 다시 붙이지 않고, 정리 메뉴로 앱에서 지워요(아직 메인에 안 들어간 새가족은 그대로)', () => {
+  const ms = [{ id: 'm_19960101_가하늘', name: '가하늘' }, { id: 'n1', name: '나시험', isNew: true, registeredAt: '2026-11-24' }, { id: 'n2', name: '다새로', isNew: true }];
+  const cs = [{ id: 'm_19960101_가하늘', birth: '1996-01-01' }, { id: 'n1', birth: '2000-01-01' }, { id: 'n2', birth: '2001-01-01' }];
+  // 1) 처음: 나시험·다새로가 메인 아래에 붙어요
+  let r = mainCtx2([mrow2('가하늘', '1996-01-01', '남', '재적')], ms.slice(0, 2), cs);
+  r.c.updateAttendanceSheet();
+  expect(r.ss.getSheetByName('메인').value(3, 1)).toBe('나시험');
+  const props = r.c.props;
+  // 2) 메인에서 나시험 줄을 지우고 업데이트 → 다시 붙지 않아요. 그사이 새로 등록한 다새로는 붙어요
+  r = mainCtx2([mrow2('가하늘', '1996-01-01', '남', '재적')], ms, cs, props);
+  r.c.updateAttendanceSheet();
+  const sh = r.ss.getSheetByName('메인');
+  expect([sh.value(3, 1), sh.value(4, 1)]).toEqual(['다새로', undefined]);
+  // 3) 정리 메뉴: 나시험만 지워요
+  const props2 = r.c.props;
+  const ss = makeSpreadsheet(['메인'], { '메인': [MAIN_HEAD2, mrow2('가하늘', '1996-01-01', '남', '재적'), mrow2('다새로', '2001-01-01', '', '재적')] });
+  const c = makeAppsScriptGlobals({ ss, groups: [], collections: { members: ms, contacts: cs, welcome: [], photos: [], notes: [] }, props: props2 });
+  const asked = [];
+  c.SpreadsheetApp.getUi = () => ({ alert: (t, b) => { asked.push(t + b); return 'yes'; }, ButtonSet: { YES_NO: 'YN' }, Button: { YES: 'yes' } });
+  vm.createContext(c); vm.runInContext(code, c);
+  c.cleanupNotInMain();
+  expect(asked[0]).toContain('1명');
+  expect(allWrites(c).filter(x => x.delete).map(x => x.delete.split('/documents/')[1]).sort()).toEqual(['contacts/n1', 'members/n1', 'notes/n1', 'photos/n1']);
+});
