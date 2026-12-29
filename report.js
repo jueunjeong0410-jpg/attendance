@@ -156,7 +156,7 @@ function quarterStats(q, groups, records, welcomes, members) {
 }
 
 /* n주 연속 결석 (기본 4주): 오늘 기록이 있을 때, 기록이 있는 마지막 n번의 주일에 목자 체크(O·△)와 새가족팀 체크 어디에도 없는 사람.
- *   - 올해 목장 명단에 있는 재적 교인만 (장기결석자·퇴원, 군 복무 중, 처음 온 지 n주가 안 된 새가족은 빼요)
+ *   - 올해 목장 명단에 있는 재적 교인만 (장기결석자·졸업, 군 복무 중, 처음 온 지 n주가 안 된 새가족은 빼요)
  *   - 이번 주에 처음 n주가 된 사람만 (그 전 주에도 결석이었으면 이미 알렸으니 다시 안 보내요)
  *   결과: [{name, mid, group, gid}] */
 function absentStreak(groups, records, welcomes, members, today, n, notes) {

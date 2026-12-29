@@ -838,7 +838,7 @@ const RM = {
   m_19990101_나목원: { name: '나목원', birthYear: 1999, status: 'active' },
   m_20000101_다미배: { name: '다미배', birthYear: 2000, status: 'active' },
   m_20010101_라장기: { name: '라장기', birthYear: 2001, status: 'break' },
-  m_20020101_마퇴원: { name: '마퇴원', birthYear: 2002, status: 'left' },
+  m_20020101_마졸업: { name: '마졸업', birthYear: 2002, status: 'left' },
   m_19980101_바목자: { name: '바목자', birthYear: 1998, status: 'active' },
 };
 const RG = {   // 2025: 가하늘은 소망길 목장 → 2026: 은혜길 목장
@@ -854,12 +854,12 @@ async function openRoster(page) {
 }
 const rosterNames = (page) => page.locator('#mList .wname b');
 
-test('교적: 처음엔 재적 명단, 장기결석자·퇴원·미배정으로 나눠 보고 이름으로 찾는다', async ({ page }) => {
+test('교적: 처음엔 재적 명단, 장기결석자·졸업·미배정으로 나눠 보고 이름으로 찾는다', async ({ page }) => {
   await openRoster(page);
   await expect(page.locator('#mFilt [data-mf="active"]')).toHaveText('재적 4');
   await expect(page.locator('#mFilt [data-mf="break"]')).toHaveText('장기결석자 1');
-  await expect(page.locator('#mFilt [data-mf="left"]')).toHaveText('퇴원 1');
-  await expect(page.locator('#mFilt [data-mf="none"]')).toHaveText(/목장 미배정 2$/);       // 다미배 + 라장기(퇴원은 빼요)
+  await expect(page.locator('#mFilt [data-mf="left"]')).toHaveText('졸업 1');
+  await expect(page.locator('#mFilt [data-mf="none"]')).toHaveText(/목장 미배정 2$/);       // 다미배 + 라장기(졸업은 빼요)
   await expect(rosterNames(page)).toHaveText(['가하늘', '나목원', '다미배', '바목자']);
   await expect(page.locator('#mList')).toContainText('은혜길(목자)');                       // 목자는 자기 목장
   await page.click('#mFilt [data-mf="none"]');
@@ -871,30 +871,10 @@ test('교적: 처음엔 재적 명단, 장기결석자·퇴원·미배정으로 
   await expect(rosterNames(page)).toHaveText(['나목원']);
 });
 
-test('교적: 여러 명 선택해서 한꺼번에 장기결석자로, 다시 재적으로 ("네"일 때만)', async ({ page }) => {
+test('교적: "여러 명 선택"은 교적에 없어요(목장 배치에 있어요). 한 사람 상태는 카드에서 바꿔요', async ({ page }) => {
   await openRoster(page);
-  await page.click('#mSelBtn');
-  await page.check('#mList [data-sel="m_20000101_다미배"]');
-  await page.check('#mList [data-sel="m_19990101_나목원"]');
-  await expect(page.locator('#mSelN')).toHaveText('2명 선택');
-  await page.click('[data-bulk="break"]');
-  await expect(page.locator('.cfm')).toContainText('2명을 ‘장기결석자’(으)로 바꿀까요?');
-  await page.click('#cfmN');                                                       // 아니오 → 그대로
-  await expect(page.locator('#mFilt [data-mf="break"]')).toHaveText('장기결석자 1');
-  await page.click('[data-bulk="break"]');
-  await page.click('#cfmY');
-  await expect(page.locator('#mFilt [data-mf="break"]')).toHaveText('장기결석자 3');
-  await expect(page.locator('#mSelN')).toHaveText('0명 선택');
-  await page.click('#mFilt [data-mf="break"]');
-  await page.check('#mAll');                                                       // 보이는 사람 모두
-  await expect(page.locator('#mSelN')).toHaveText('3명 선택');
-  await page.click('[data-bulk="active"]');
-  await page.click('#cfmY');
-  await expect(page.locator('#mFilt [data-mf="active"]')).toHaveText('재적 5');
-  const d = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')).members);
-  expect(d['m_20010101_라장기'].status).toBe('active');
-  expect(d['m_20020101_마퇴원'].status).toBe('left');                                // 고르지 않은 사람은 그대로
-  expect(d['m_19990101_나목원'].name).toBe('나목원');                                // 다른 정보는 그대로
+  await expect(page.locator('#mSelBtn')).toHaveCount(0);
+  await expect(page.locator('#mList [data-sel]')).toHaveCount(0);
 });
 
 test('교적 카드: 이름을 누르면 사진·상태·연도별 소속(2025 소망길 → 2026 은혜길), 사진 올리기·지우기', async ({ page }) => {
@@ -951,12 +931,12 @@ async function openRoster2(page) {
 const rNames = (page) => page.locator('#mList .wname b').allTextContents();
 const rDemo = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('demo')));
 
-test('교적: 새가족팀은 [교적] 칸에서 재적 명단(기본)을 보고, 장기결석자·퇴원·미배정으로 나눠 본다', async ({ page }) => {
+test('교적: 새가족팀은 [교적] 칸에서 재적 명단(기본)을 보고, 장기결석자·졸업·미배정으로 나눠 본다', async ({ page }) => {
   await openRoster2(page);
   await expect(page.locator('#mFilt [data-mf="active"]')).toHaveText('재적 4');
   await expect(page.locator('#mFilt [data-mf="break"]')).toHaveText('장기결석자 1');
-  await expect(page.locator('#mFilt [data-mf="left"]')).toHaveText('퇴원 1');
-  await expect(page.locator('#mFilt [data-mf="none"]')).toHaveText('2026 목장 미배정 2');   // 바미배정 + 다쉼표 (목자·퇴원은 빼요)
+  await expect(page.locator('#mFilt [data-mf="left"]')).toHaveText('졸업 1');
+  await expect(page.locator('#mFilt [data-mf="none"]')).toHaveText('2026 목장 미배정 2');   // 바미배정 + 다쉼표 (목자·졸업은 빼요)
   expect(await rNames(page)).toEqual(['가하늘', '나목원', '마목자', '바미배정']);
   await expect(page.locator('#mList .wr', { hasText: '마목자' })).toContainText('가목장(목자)');
   await expect(page.locator('#mList .wr', { hasText: '바미배정' })).toContainText('목장 미배정');
@@ -968,32 +948,6 @@ test('교적: 새가족팀은 [교적] 칸에서 재적 명단(기본)을 보고
   await page.click('#mFilt [data-mf="active"]');
   await page.fill('#mq', '나');
   expect(await rNames(page)).toEqual(['나목원']);
-});
-
-test('교적: 여러 명 골라 한꺼번에 "장기결석자"·"재적" 처리, "아니오"면 안 바뀐다', async ({ page }) => {
-  await openRoster2(page);
-  await page.click('#mSelBtn');
-  await page.check('#mList [data-sel="m_b"]');
-  await page.check('#mList [data-sel="m_f"]');
-  await expect(page.locator('#mSelN')).toHaveText('2명 선택');
-  await page.click('[data-bulk="break"]');
-  await expect(page.locator('.cfm')).toContainText('2명을 ‘장기결석자’(으)로 바꿀까요?');
-  await page.click('#cfmN');
-  expect((await rDemo(page)).members.m_b.status).toBe('active');
-  await page.click('[data-bulk="break"]');
-  await page.click('#cfmY');
-  await expect(page.locator('#toast')).toHaveText('2명을 ‘장기결석자’(으)로 바꿨어요');
-  let d = await rDemo(page);
-  expect([d.members.m_b.status, d.members.m_f.status, d.members.m_a.status]).toEqual(['break', 'break', 'active']);
-  expect(d.members.m_b.name).toBe('나목원');                                    // 다른 정보는 그대로
-  await page.click('#mFilt [data-mf="break"]');
-  expect(await rNames(page)).toEqual(['나목원', '다쉼표', '바미배정']);
-  await page.check('#mAll');                                                     // 보이는 사람 모두
-  await expect(page.locator('#mSelN')).toHaveText('3명 선택');
-  await page.click('[data-bulk="active"]');
-  await page.click('#cfmY');
-  d = await rDemo(page);
-  expect(['m_b', 'm_c', 'm_f'].map(k => d.members[k].status)).toEqual(['active', 'active', 'active']);
 });
 
 test('교적: 이름을 누르면 카드(상태·연락처·연도별 소속), 사진 올리기·지우기', async ({ page }) => {
@@ -1035,7 +989,7 @@ test('교적·사진은 새가족팀만: 목자·보기 권한은 사진을 읽�
   }
 });
 
-test('새가족 검색 목록에도 상태가 "장기결석자"·"퇴원"으로 보인다', async ({ page }) => {
+test('새가족 검색 목록에도 상태가 "장기결석자"·"졸업"으로 보인다', async ({ page }) => {
   await openRoster2(page);
   await page.click('#wTabC');
   await page.fill('#ws', '다쉼');
@@ -1168,7 +1122,7 @@ test('목원 정보: 여자는 결혼 날짜만, 남자·성별 모름은 군입
 });
 
 /* ---------- 목장 배치 (새가족팀) ---------- */
-const PM = { a: { name: '가하늘' }, b: { name: '나미배정' }, c: { name: '다쉼표', status: 'break' }, d: { name: '라퇴원', status: 'left' }, l: { name: '마목자' }, e: { name: '바은혜' } };
+const PM = { a: { name: '가하늘' }, b: { name: '나미배정' }, c: { name: '다쉼표', status: 'break' }, d: { name: '라졸업', status: 'left' }, l: { name: '마목자' }, e: { name: '바은혜' } };
 const PG = { '2026_g01': { id: '2026_g01', year: 2026, name: '소망길', leader: '마목자', order: 1, members: [{ name: '가하늘', mid: 'a' }] },
   '2026_g02': { id: '2026_g02', year: 2026, name: '은혜길', leader: '', order: 2, members: [{ name: '바은혜' }] } };
 async function openPlace(page, data = {}) {
@@ -1179,11 +1133,11 @@ async function openPlace(page, data = {}) {
   await page.click('#wTabP');
 }
 const demoGroups = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('demo')).groups);
-test('목장 배치: 미배정(재적·장기결석자, 목자·퇴원 빼고)을 보고, 이름을 눌러 목장으로 옮겨요', async ({ page }) => {
+test('목장 배치: 미배정(재적·장기결석자, 목자·졸업 빼고)을 보고, 이름을 눌러 목장으로 옮겨요', async ({ page }) => {
   await openPlace(page);
   await expect(page.locator('#pBody h3').first()).toContainText('미배정');
   const un = page.locator('#pBody .panel').first().locator('.pchip');
-  await expect(un).toHaveText(['나미배정', '다쉼표 장기결석']);                             // 가나다순, 목자·이미 배치·퇴원은 없어요
+  await expect(un).toHaveText(['나미배정', '다쉼표 장기결석']);                             // 가나다순, 목자·이미 배치·졸업은 없어요
   await page.click('[data-pp="b"]');
   await expect(page.locator('#pMove')).toContainText('나미배정');
   await page.selectOption('#pTo', '2026_g02');
@@ -1213,7 +1167,7 @@ test('목장 배치: 연중에 다른 목장으로 옮기면 원래 목장 명�
   await expect(page.locator('#pBody .panel').first().locator('.pchip')).toContainText(['가하늘']);
 });
 
-test('목장 배치: 다음 해(2027) 목장은 올해 목장을 그대로 복사해서 미리 짜고, 이름·목자를 바꿔요. 올해 목장은 그대로', async ({ page }) => {
+test('목장 배치: 다음 해(2027) 목장은 올해 목장을 그대로 복사해서 미리 짜고, 목장 이름을 바꿔요. 올해 목장은 그대로', async ({ page }) => {
   await openPlace(page);
   await page.click('[data-py="2027"]');
   await expect(page.locator('#pBody .empty')).toContainText('2027년 목장이 아직 없어요');
@@ -1225,14 +1179,13 @@ test('목장 배치: 다음 해(2027) 목장은 올해 목장을 그대로 복�
   expect(g['2027_g02']).toMatchObject({ year: 2027, name: '은혜길' });
   await page.click('[data-pe="2027_g02"]');
   await page.fill('#pgN', '기쁨길');
-  await page.fill('#pgL', '바은혜');
   await page.click('#pgS');
   await expect(page.locator('#toast')).toHaveText('저장했어요');
   g = await demoGroups(page);
-  expect([g['2027_g02'].name, g['2027_g02'].leader]).toEqual(['기쁨길', '바은혜']);
-  expect([g['2026_g02'].name, g['2026_g02'].leader]).toEqual(['은혜길', '']);               // 올해 목장은 그대로
+  expect(g['2027_g02'].name).toBe('기쁨길');
+  expect(g['2026_g02'].name).toBe('은혜길');                                                 // 올해 목장은 그대로
   await page.click('#pNew');
-  await expect(page.locator('#toast')).toHaveText('목장을 만들었어요. 이름과 목자를 정해 주세요');
+  await expect(page.locator('#toast')).toHaveText('목장을 만들었어요. 목장 이름(목자 이름)을 정해 주세요');
   g = await demoGroups(page);
   expect(Object.values(g).filter(x => x.year === 2027).length).toBe(3);
 });
@@ -1250,16 +1203,16 @@ test('목장 배치: 목자 칸이 비어 있어도 목장 이름이 교인 이�
   const gs = { '2026_g01': { id: '2026_g01', year: 2026, name: '소망길', leader: '', order: 1, members: [{ name: '가하늘', mid: 'a' }] } };
   await openPlace(page, { members: ms, groups: gs });
   await expect(page.locator('#pBody .panel').first().locator('.pchip')).toHaveText(['나미배정']);
-  await expect(page.locator('#pBody .pgrp h3')).toContainText('목자 소망길');
+  await expect(page.locator('#pBody .pgrp h3')).toContainText('소망길');
 });
 
 /* ---------- 새가족 출석: 아직 출석 안 한 사람 목록(바로 출석), 스크롤 상자 ---------- */
 test('새가족 출석: 검색하지 않아도 "아직 출석 안 한 사람"이 가나다순으로 나오고 바로 출석, 출석하면 "오늘 출석 체크한 사람"으로. 두 목록은 화면 4/5 높이 상자 안에서 스크롤', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-27T10:00:00+09:00') });
-  await seed(page, { members: { a: { name: '다나중' }, b: { name: '가먼저' }, c: { name: '나쉼표', status: 'break' }, d: { name: '라퇴원', status: 'left' } } });
+  await seed(page, { members: { a: { name: '다나중' }, b: { name: '가먼저' }, c: { name: '나쉼표', status: 'break' }, d: { name: '라졸업', status: 'left' } } });
   await login(page, NF_PW);
   await page.goto('/#welcome');
-  await expect(page.locator('#wTodo .wname b')).toHaveText(['가먼저', '나쉼표', '다나중']);   // 퇴원은 빼요
+  await expect(page.locator('#wTodo .wname b')).toHaveText(['가먼저', '나쉼표', '다나중']);   // 졸업은 빼요
   await expect(page.locator('#wTodoN')).toHaveText('3명');
   await page.click('#wTodo [data-chk="b"]');
   await expect(page.locator('#toast')).toHaveText('가먼저 출석');
@@ -1276,8 +1229,14 @@ test('새가족 출석: 검색하지 않아도 "아직 출석 안 한 사람"이
   await expect(page.locator('#wTodoBox')).toBeVisible();
 });
 
-test('목장 배치: 여러 명을 골라 한 번에 옮기고("모두 고르기"도), 이름 검색으로 찾아요', async ({ page }) => {
+test('목장 배치: "여러 명 선택"을 누르고 여러 명을 골라 한 번에 옮기고("모두 고르기"도), 이름 검색으로 찾아요', async ({ page }) => {
   await openPlace(page);
+  await expect(page.locator('#pAll')).toHaveCount(0);                                     // 처음엔 한 명씩
+  await page.click('[data-pp="b"]');
+  await page.click('[data-pp="c"]');
+  await expect(page.locator('#pMove')).toContainText('다쉼표 님을');                       // 한 명 모드에서는 마지막 사람만
+  await page.click('#pX');
+  await page.click('#pMultiBtn');
   await page.click('#pAll');
   await expect(page.locator('#pMove')).toContainText('2명');
   await page.selectOption('#pTo', '2026_g01');
@@ -1330,4 +1289,38 @@ test('목장 배치: "수정" 옆 삭제 버튼은 "정말 삭제할까요?"에 
   await expect(page.locator('#toast')).toHaveText('은혜길 목장을 삭제했어요');
   expect(Object.keys(await demoGroups(page))).not.toContain('2026_g02');
   await expect(page.locator('#pBody .panel').first().locator('.pchip')).toContainText(['바은혜']);   // 목원은 미배정으로
+});
+
+test('목장 배치: "여러 명 선택"에서 고른 사람들의 상태를 한꺼번에 장기결석자·재적으로 ("네"일 때만)', async ({ page }) => {
+  await openPlace(page);
+  await page.click('#pMultiBtn');
+  await page.click('[data-pp="a"]');
+  await page.click('[data-pp="b"]');
+  await expect(page.locator('#pMove')).toContainText('2명');
+  await page.click('[data-pst="break"]');
+  await expect(page.locator('.cfm')).toContainText('2명을 ‘장기결석자’(으)로 바꿀까요?');
+  await page.click('#cfmN');
+  let d = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')).members);
+  expect([d.a.status, d.b.status]).toEqual([undefined, undefined]);
+  await page.click('[data-pst="break"]');
+  await page.click('#cfmY');
+  await expect(page.locator('#toast')).toHaveText('2명을 ‘장기결석자’(으)로 바꿨어요');
+  d = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')).members);
+  expect([d.a.status, d.b.status, d.c.status, d.a.name]).toEqual(['break', 'break', 'break', '가하늘']);
+  await page.click('[data-pp="a"]');
+  await page.click('[data-pst="active"]');
+  await page.click('#cfmY');
+  d = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')).members);
+  expect(d.a.status).toBe('active');
+});
+
+test('졸업: 상태 이름은 "졸업"(교적 필터·카드), 목장 배치 "수정"에는 목자 칸 없이 목장 이름만', async ({ page }) => {
+  await openPlace(page);
+  await page.click('#wTabM');
+  await expect(page.locator('#mFilt [data-mf="left"]')).toHaveText('졸업 1');
+  await page.click('#wTabP');
+  await page.click('[data-pe="2026_g01"]');
+  await expect(page.locator('#pgN')).toBeVisible();
+  await expect(page.locator('#pgL')).toHaveCount(0);
+  await expect(page.locator('#pBody .pgrp h3').first()).not.toContainText('목자');
 });
