@@ -1324,3 +1324,15 @@ test('졸업: 상태 이름은 "졸업"(교적 필터·카드), 목장 배치 "�
   await expect(page.locator('#pgL')).toHaveCount(0);
   await expect(page.locator('#pBody .pgrp h3').first()).not.toContainText('목자');
 });
+
+test('교적 카드: 큰 사진이 조각(사진__p1, 사진__p2)으로 나뉘어 있어도 합쳐서 바로 보여요', async ({ page }) => {
+  const px = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const half = Math.ceil(px.length / 2);
+  await page.clock.install({ time: new Date('2026-12-27T10:00:00+09:00') });
+  await seed(page, { members: { a: { name: '가하늘' } }, photos: { a: { data: '', url: '', parts: 2, main: true }, a__p1: { data: px.slice(0, half) }, a__p2: { data: px.slice(half) } } });
+  await login(page, NF_PW);
+  await page.goto('/#welcome');
+  await page.click('#wTabM');
+  await page.click('#mList [data-mcard="a"]');
+  await expect(page.locator('#mCard img')).toHaveAttribute('src', px);
+});

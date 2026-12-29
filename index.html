@@ -260,7 +260,11 @@ if(!DEMO){
     // 여러 명 상태 한꺼번에 (재적/장기결석자/졸업). 400명씩 묶어서 저장
     setStatuses:async list=>{for(let i=0;i<list.length;i+=400){const b=F.writeBatch(fs);list.slice(i,i+400).forEach(([id,m])=>b.set(F.doc(fs,'members',id),m));await b.commit()}},
     // 사진(새가족팀만): 작게 줄인 JPEG 한 장
-    getPhoto:async id=>{const d=await F.getDoc(F.doc(fs,'photos',id));return d.exists()?d.data():null},
+    // 큰 사진은 시트 스크립트가 'id__p1'… 조각으로 나눠 저장해요. 조각을 합쳐서 한 장으로
+    getPhoto:async id=>{const d=await F.getDoc(F.doc(fs,'photos',id));if(!d.exists())return null;const p=d.data();
+      if(!(p.parts>0)||p.data)return p;
+      const parts=await Promise.all(Array.from({length:p.parts},(_,i)=>F.getDoc(F.doc(fs,'photos',id+'__p'+(i+1)))));
+      return parts.every(x=>x.exists())?{...p,data:parts.map(x=>x.data().data||'').join('')}:p},
     setPhoto:(id,p)=>F.setDoc(F.doc(fs,'photos',id),p),
     onWelcome:(date,cb,err)=>F.onSnapshot(F.doc(fs,'welcome',date),d=>cb(d.exists()?d.data():null),err),
     checkIn:(date,mid,name)=>F.setDoc(F.doc(fs,'welcome',date),{date,checked:{[mid]:{name,at:new Date().toISOString()}},updatedAt:new Date().toISOString()},{merge:true}),
@@ -291,7 +295,9 @@ if(!DEMO){
     setMember:async(id,m)=>{D.members[id]=m;emit()},
     setContact:async(id,c)=>{D.contacts[id]=c;emit()},
     setStatuses:async list=>{if(role!=='nf')throw{code:'permission-denied'};list.forEach(([id,m])=>{D.members[id]=m});emit()},
-    getPhoto:async id=>{if(role!=='nf')throw{code:'permission-denied'};return D.photos[id]||null},
+    getPhoto:async id=>{if(role!=='nf')throw{code:'permission-denied'};const p=D.photos[id];if(!p)return null;
+      if(!(p.parts>0)||p.data)return p;const ps=Array.from({length:p.parts},(_,i)=>D.photos[id+'__p'+(i+1)]);
+      return ps.every(Boolean)?{...p,data:ps.map(x=>x.data||'').join('')}:p},
     setPhoto:async(id,p)=>{if(role!=='nf')throw{code:'permission-denied'};if(!D.members[id])throw{code:'permission-denied'};D.photos[id]=p;emit()},
     onWelcome:(date,cb)=>sub(()=>cb(D.welcome[date]||null)),
     checkIn:async(date,mid,name)=>{const w=D.welcome[date]||{date,checked:{}};w.checked[mid]={name,at:new Date().toISOString()};D.welcome[date]=w;emit()},
