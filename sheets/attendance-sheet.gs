@@ -948,11 +948,14 @@ function syncMain_(p, token, members) {
       }
       if (!(plan.creates.some(function (x) { return x.id === id; }) || byIdExists_(members, id))) return;
       if (cur.data && !cur.main) return;                                   // 앱에서 올린 사진이 먼저
+      if (cur.big) { photoWrites.push({ update: { name: docBase + 'photos/' + id, fields: toFields_({ data: '', url: url.slice(0, 2000), main: true, big: true, updatedAt: new Date().toISOString() }) } }); return; }   // 너무 큰 사진은 새 주소만
       if (cur.data && cur.main && !(force && String(cur.updatedAt || '') < force)) return;   // 이미 받아 둠
-      if (Date.now() - started > 120000) { left++; return; }              // 너무 오래 걸리면 나머지는 다음 업데이트에
-      var data = fetchPhotoData_(url, isImg);
-      if (!data) return;
-      photoWrites.push({ update: { name: docBase + 'photos/' + id, fields: toFields_({ data: data, url: '', main: true, updatedAt: new Date().toISOString() }) } });
+      if (Date.now() - started > 90000) { left++; return; }               // 오래 걸리면 나머지는 다음 업데이트에
+      var got = fetchPhotoData_(url);
+      if (!got) return;
+      var f = got.big ? { data: '', url: url.slice(0, 2000), main: true, big: true, updatedAt: new Date().toISOString() } : { data: got.data, url: '', main: true, updatedAt: new Date().toISOString() };
+      photoWrites.push({ update: { name: docBase + 'photos/' + id, fields: toFields_(f) } });
+      flushPhotos_(p, token, photoWrites, false);                          // 받은 만큼 바로바로 저장
     });
     if (force && !left) sp.deleteProperty('PHOTO_REFRESH');
   }
@@ -962,16 +965,7 @@ function syncMain_(p, token, members) {
     });
     if (res.getResponseCode() !== 200) throw new Error('메인 → 앱 저장 실패 (코드 ' + res.getResponseCode() + ')');
   }
-  for (var k = 0, size = 0, batch = []; k <= photoWrites.length; k++) {   // 사진은 크니까 4MB씩 나눠서 저장
-    var w = photoWrites[k], len = w ? JSON.stringify(w).length : 0;
-    if (batch.length && (!w || size + len > 4000000)) {
-      var pr = UrlFetchApp.fetch(docsUrl_(p).replace(/\/documents$/, '/documents:commit'), {
-        method: 'post', contentType: 'application/json', headers: token.headers, muteHttpExceptions: true, payload: JSON.stringify({ writes: batch }) });
-      if (pr.getResponseCode() !== 200) console.error('사진 저장 실패 (코드 ' + pr.getResponseCode() + ')');
-      batch = []; size = 0;
-    }
-    if (w) { batch.push(w); size += len; }
-  }
+  flushPhotos_(p, token, photoWrites, true);
   plan.cells.forEach(function (x) { sh.getRange(x.row, x.col).setValue(x.value); });
   if (plan.appends.length) {
     var start = rows.length + 1;
@@ -981,24 +975,35 @@ function syncMain_(p, token, members) {
   saveMainBase_(plan.base);
   return plan.creates.length > 0;
 }
-// 메인 사진 칸의 그림 → 'data:image/...;base64,...' (작게 받을 수 있으면 긴 쪽 400px로, 너무 크면 건너뛰어요)
-function fetchPhotoData_(url, isImg) {
-  var urls = isImg && !/=[sw]\d+/.test(url) ? [url + '=s400', url] : [url], tries = [];
-  urls.forEach(function (u) { tries.push([u, true]); tries.push([u, false]); });   // 구글 로그인으로 먼저, 안 되면 그냥
+// 메인 사진 칸의 그림 → { data: 'data:image/...;base64,...' } (너무 크면 { big: true }, 못 받으면 null)
+//   시트가 주는 그림 주소는 크기 줄이기가 안 되고(403) 금방 만료돼요. 원래 크기 그대로 받아요
+var PHOTO_MAX_B64 = 900000;   // 앱 문서 하나 1MB 제한 안쪽
+function fetchPhotoData_(url) {
+  var tries = [true, false];   // 구글 로그인으로 먼저, 안 되면 그냥
   for (var i = 0; i < tries.length; i++) {
     try {
       var opt = { muteHttpExceptions: true, followRedirects: true };
-      if (tries[i][1]) opt.headers = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
-      var res = UrlFetchApp.fetch(tries[i][0], opt);
+      if (tries[i]) opt.headers = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+      var res = UrlFetchApp.fetch(url, opt);
       if (res.getResponseCode() !== 200) continue;
       var blob = res.getBlob(), type = String(blob.getContentType() || '');
       if (!/^image\//.test(type)) continue;
       var b64 = Utilities.base64Encode(blob.getBytes());
-      if (b64.length > 900000) { console.error('사진이 너무 커요(건너뜀)'); continue; }
-      return 'data:' + type + ';base64,' + b64;
+      if (b64.length > PHOTO_MAX_B64) return { big: true };
+      return { data: 'data:' + type + ';base64,' + b64 };
     } catch (e) { console.error('사진 받기 실패: ' + e); }
   }
-  return '';
+  return null;
+}
+// 사진 저장: 3MB가 모이면(또는 마지막에) 한 번에 저장하고 목록을 비워요
+function flushPhotos_(p, token, list, all) {
+  var size = 0;
+  list.forEach(function (w) { size += JSON.stringify(w).length; });
+  if (!list.length || (!all && size < 3000000)) return;
+  var res = UrlFetchApp.fetch(docsUrl_(p).replace(/\/documents$/, '/documents:commit'), {
+    method: 'post', contentType: 'application/json', headers: token.headers, muteHttpExceptions: true, payload: JSON.stringify({ writes: list }) });
+  if (res.getResponseCode() !== 200) console.error('사진 저장 실패 (코드 ' + res.getResponseCode() + ')');
+  list.length = 0;
 }
 // 메뉴: 메인 사진을 바꿨을 때 앱 사진도 모두 다시 받아요(오래 걸리면 다음 업데이트들에서 이어서)
 function refreshMainPhotos() {

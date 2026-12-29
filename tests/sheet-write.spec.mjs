@@ -721,28 +721,30 @@ test('메인 동기화: 앱에서 새가족 등록한 사람은 메인 맨 아�
   expect(sh.value(4, 1)).toBeUndefined();                                          // 오래된(새가족 아님)은 안 붙여요
 });
 
-test('메인 동기화: 메인 사진 칸의 그림을 내려받아 앱에 그림 그대로 저장(만료되는 주소는 안 써요), 앱에서 올린 사진은 그대로, 이미 받은 사진은 다시 안 받아요', () => {
-  const a = 'm_19960707_가하늘', b = 'm_20010101_나사진', d = 'm_20020101_다받음';
-  const rows = [mainRow('가하늘', '1996-07-07', '01011112222', '가짜시 1'), mainRow('나사진', '2001-01-01', '', ''), mainRow('다받음', '2002-01-01', '', '')];
+test('메인 동기화: 메인 사진 칸의 그림을 원래 크기로 내려받아 앱에 그림 그대로 저장(만료되는 주소는 안 써요), 앱에서 올린 사진·이미 받은 사진은 그대로, 너무 큰 사진은 주소만', () => {
+  const a = 'm_19960707_가하늘', b = 'm_20010101_나사진', d = 'm_20020101_다받음', e = 'm_20030101_라큰사진';
+  const rows = [mainRow('가하늘', '1996-07-07', '01011112222', '가짜시 1'), mainRow('나사진', '2001-01-01', '', ''), mainRow('다받음', '2002-01-01', '', ''), mainRow('라큰사진', '2003-01-01', '', '')];
   const ss = makeSpreadsheet(['메인'], { '메인': [MAIN_HEAD, ...rows] });
   const sh = ss.getSheetByName('메인');
-  [2, 3, 4].forEach(r => sh.getRange(r, 11).setValue({ getContentUrl: () => 'https://lh3.googleusercontent.com/fake-photo-' + r }));
-  const ms = [{ id: a, name: '가하늘' }, { id: b, name: '나사진' }, { id: d, name: '다받음' }];
-  const cs = [{ id: a, phone: '010-1111-2222', address: '가짜시 1', birth: '1996-07-07' }, { id: b, birth: '2001-01-01' }, { id: d, birth: '2002-01-01' }];
+  [2, 3, 4].forEach(r => sh.getRange(r, 11).setValue({ getContentUrl: () => 'https://docs.google.com/sheets-images/fake-photo-' + r }));
+  sh.getRange(5, 11).setValue({ getContentUrl: () => 'https://docs.google.com/sheets-images/huge-5' });
+  const ms = [{ id: a, name: '가하늘' }, { id: b, name: '나사진' }, { id: d, name: '다받음' }, { id: e, name: '라큰사진' }];
+  const cs = [{ id: a, phone: '010-1111-2222', address: '가짜시 1', birth: '1996-07-07' }, { id: b, birth: '2001-01-01' }, { id: d, birth: '2002-01-01' }, { id: e, birth: '2003-01-01' }];
   const photos = [{ id: a, data: 'data:image/jpeg;base64,AAAA' }, { id: d, data: 'data:image/jpeg;base64,BBBB', main: true, updatedAt: '2026-11-01' }];
   const c = makeAppsScriptGlobals({ ss, groups: [], collections: { members: ms, contacts: cs, welcome: [], photos } });
   vm.createContext(c); vm.runInContext(code, c);
   c.updateAttendanceSheet();
   const pw = allWrites(c).filter(x => x.update && x.update.name.includes('/photos/'));
-  expect(pw.map(x => x.update.name.split('/photos/')[1])).toEqual([b]);                   // 앱 사진(가하늘)·이미 받은 사진(다받음)은 그대로
+  expect(pw.map(x => x.update.name.split('/photos/')[1])).toEqual([b, e]);                // 앱 사진(가하늘)·이미 받은 사진(다받음)은 그대로
   expect(pw[0].update.fields.data).toEqual({ stringValue: 'data:image/jpeg;base64,AQID' });
   expect(pw[0].update.fields.url).toEqual({ stringValue: '' });
-  expect(c.imageFetches).toEqual(['https://lh3.googleusercontent.com/fake-photo-3=s400']);   // 작게(400px) 받아요
+  expect([pw[1].update.fields.data.stringValue, pw[1].update.fields.url.stringValue, pw[1].update.fields.big.booleanValue]).toEqual(['', 'https://docs.google.com/sheets-images/huge-5', true]);
+  expect(c.imageFetches.every(u => !/=s\d+$/.test(u))).toBe(true);                       // 크기 줄이기 주소는 안 써요(막혀 있어요)
   // 메뉴 '메인 사진 다시 불러오기': 메인에서 받은 사진은 다시 받고, 앱에서 올린 사진은 그대로
   const c2 = makeAppsScriptGlobals({ ss, groups: [], collections: { members: ms, contacts: cs, welcome: [], photos }, props: c.props });
   vm.createContext(c2); vm.runInContext(code, c2);
   c2.refreshMainPhotos();
-  expect(allWrites(c2).filter(x => x.update && x.update.name.includes('/photos/')).map(x => x.update.name.split('/photos/')[1]).sort()).toEqual([b, d].sort());
+  expect(allWrites(c2).filter(x => x.update && x.update.name.includes('/photos/')).map(x => x.update.name.split('/photos/')[1]).sort()).toEqual([b, d, e].sort());
   expect(c2.props.PHOTO_REFRESH).toBeUndefined();
 });
 
