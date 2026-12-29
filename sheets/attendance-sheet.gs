@@ -79,6 +79,10 @@ function updateAttendanceSheet() {
     var nf = writeNewcomerSheet_(buildNewcomerRows(members, contacts, records, welcomes));
     ss.setActiveSheet(nf); ss.moveActiveSheet(2); front = 2;
     syncNotifyConfig_(p, token);   // 새가족 알림은 앱(새가족팀 휴대폰)이 보내요. 채널 이름만 Firebase에 넣어 둬요
+    // 교적부(연락처 포함)·연도별 소속: 앱에서 고친 내용이 그대로 따라와요(시트는 보기용, 직접 고친 건 덮어써져요)
+    writeTable_(BOOK_SHEET, '청년부 교적부', ROSTER_HEAD(thisYear), buildRosterRows(members, contacts, groups, thisYear));
+    var hist = buildHistoryTable(members, groups);
+    writeTable_(HISTORY_SHEET, '연도별 목장 소속', hist.head, hist.rows);
   }
   if (alertSheet_()) writeMokjaSheet_(mokjaTopics_(false), groups, thisYear);   // 목장 이름 연결 상태만 새로 확인
   yearsToWrite(records, thisYear).forEach(function (y, i) {
@@ -599,6 +603,60 @@ function toFields_(o) {
   return f;
 }
 
+/* ---------- 교적부 · 연도별 소속 탭 ---------- */
+var BOOK_SHEET = '교적부', HISTORY_SHEET = '연도별 소속';
+var STATUS_KO = { active: '재적', 'break': '장기결석자', left: '퇴원' };
+function ROSTER_HEAD(y) { return ['이름', '생년월일', '상태', y + ' 목장', '전화번호', '주소', '등록일', '메모']; }
+// 그 해 목장 배정: 교인 id → 목장 이름 (명단 연결 → 하나뿐인 이름, 목자는 '(목자)'). 앱의 yearAssign과 같은 규칙
+function yearAssignMap(members, groups, y) {
+  var uniq = uniqueNames(members), map = {};
+  groups.filter(function (g) { return groupYear(g) === y; })
+    .sort(function (a, b) { return (a.order == null ? 99 : a.order) - (b.order == null ? 99 : b.order); })
+    .forEach(function (g) {
+      (g.members || []).forEach(function (x) { var id = x.mid || uniq[x.name]; if (id && !map[id]) map[id] = g.name; });
+      var lid = g.leader && uniq[g.leader];
+      if (lid && !map[lid]) map[lid] = g.name + '(목자)';
+    });
+  return map;
+}
+// 교적부: 상태(재적 → 장기결석자 → 퇴원) · 이름 순 (순수 계산: 테스트 대상)
+function buildRosterRows(members, contacts, groups, y) {
+  var asg = yearAssignMap(members, groups, y), dups = dupNameSet(members), order = { active: 0, 'break': 1, left: 2 };
+  return members.slice().sort(function (a, b) {
+    return (order[a.status || 'active'] - order[b.status || 'active']) || String(a.name).localeCompare(String(b.name), 'ko') || (a.birthYear || 0) - (b.birthYear || 0);
+  }).map(function (m) {
+    var c = contacts[m.id] || {}, st = m.status || 'active';
+    return [nameLabel(m, dups), c.birth || (m.birthYear ? String(m.birthYear) : ''), STATUS_KO[st] || st,
+      asg[m.id] || (st === 'left' ? '' : '미배정'), c.phone || '', c.address || '', m.registeredAt || '', c.memo || ''];
+  });
+}
+// 연도별 소속: 이름 | 상태 | 2026 | 2027 … (그 해 목장 명단 그대로라 지난해 소속이 바뀌지 않아요)
+function buildHistoryTable(members, groups) {
+  var years = {};
+  groups.forEach(function (g) { years[groupYear(g)] = true; });
+  years = Object.keys(years).map(Number).sort();
+  var maps = years.map(function (y) { return yearAssignMap(members, groups, y); }), dups = dupNameSet(members);
+  var rows = members.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko') || (a.birthYear || 0) - (b.birthYear || 0); })
+    .map(function (m) { return [nameLabel(m, dups), STATUS_KO[m.status || 'active'] || ''].concat(maps.map(function (mp) { return mp[m.id] || ''; })); });
+  return { head: ['이름', '상태'].concat(years.map(String)), rows: rows };
+}
+// 표 하나를 통째로 다시 써요: 1줄 제목·업데이트 시각, 2줄 머리글, 3줄부터 내용 (새 탭은 맨 뒤에)
+function writeTable_(name, title, head, rows) {
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(name) || ss.insertSheet(name, ss.getSheets().length);
+  sh.clear(); sh.setFrozenRows(0);
+  var w = head.length;
+  var v = [[title, ''], head].concat(rows.length ? rows : [['아직 내용이 없어요']]);
+  v = v.map(function (r) { var x = r.slice(0, w); while (x.length < w) x.push(''); return x; });
+  if (sh.getMaxColumns() < w) sh.insertColumnsAfter(sh.getMaxColumns(), w - sh.getMaxColumns());
+  sh.getRange(1, 1, v.length, w).setNumberFormat('@').setValues(v);
+  sh.getRange(1, 1).setFontWeight('bold').setFontSize(14);
+  sh.getRange(1, 2).setValue('업데이트 ' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'M/d HH:mm')).setFontColor('#5b6b62');
+  sh.getRange(2, 1, 1, w).setFontWeight('bold').setBackground('#1f5c3f').setFontColor('#ffffff');
+  sh.setFrozenRows(2);
+  return sh;
+}
+
 /* ---------- 새가족 탭 ---------- */
 var NEWCOMER_SHEET = '새가족';
 var NC_HEAD = ['등록한 날', '처음 온 날', '이름', '생년월일', '전화번호', '주소', '메모', '상태', '출석 횟수'];
@@ -612,7 +670,7 @@ function buildNewcomerRows(members, contacts, records, welcomes) {
   records.forEach(function (r) {
     [].concat(r.present || [], r.worship || []).forEach(function (n) { var id = (r.ids || {})[n]; if (id) mark(id, r.date); });
   });
-  var st = { active: '출석 중', 'break': '쉬는 중', left: '떠남' }, dups = dupNameSet(members);
+  var st = STATUS_KO, dups = dupNameSet(members);
   return members.filter(function (m) { return m.isNew; })
     .sort(function (a, b) { return String(b.registeredAt || '').localeCompare(String(a.registeredAt || '')) || String(a.name).localeCompare(String(b.name)); })
     .map(function (m) {

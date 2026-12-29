@@ -63,7 +63,7 @@ test('시트 쓰기: 두 번 연달아 업데이트해도 병합이 깨지지 �
 test('연도별 시트: 예전 "출석현황" 시트는 올해 시트로 이름이 바뀌고, 분기별통계 다음에 최신 연도부터', () => {
   const ss = makeSpreadsheet(['출석현황']);
   run(ss);
-  expect(ss.sheets.map(s => s.name)).toEqual(['분기별통계', '새가족', '2026 출석현황', '2025 출석현황']);
+  expect(ss.sheets.map(s => s.name)).toEqual(['분기별통계', '새가족', '2026 출석현황', '2025 출석현황', '교적부', '연도별 소속']);
   expect(ss.getSheetByName('출석현황')).toBeNull();
   const y25 = ss.getSheetByName('2025 출석현황');
   expect(y25.value(1, 1)).toBe('2025년 청년부 출석');
@@ -169,7 +169,7 @@ test('분기별통계 탭: 언제나 맨 앞 탭이고, 분기마다 한 줄(최
     { date: '2026-11-15', gid: 'g01', groupName: '가목장', present: ['가목자'], worship: ['나하늘'], absent: [], guests: ['가짜손님'] },
   ];
   run(ss, rs, { groups: gs });
-  expect(ss.sheets.map(x => x.name)).toEqual(['분기별통계', '새가족', '2026 출석현황', '전체인원']);
+  expect(ss.sheets.map(x => x.name)).toEqual(['분기별통계', '새가족', '2026 출석현황', '전체인원', '교적부', '연도별 소속']);
   const sh = ss.sheets[0];
   const row = (r) => Array.from({ length: 13 }, (_, c) => sh.value(r, c + 1));
   expect(row(3)[0]).toBe('분기');
@@ -197,7 +197,7 @@ test('새가족 탭: 두 번째 탭, 앱에서 등록한 새가족만 인적사�
   const sh = ss.sheets[1];
   const row = (r) => Array.from({ length: 9 }, (_, c) => sh.value(r, c + 1));
   expect(row(2)).toEqual(['등록한 날', '처음 온 날', '이름', '생년월일', '전화번호', '주소', '메모', '상태', '출석 횟수']);
-  expect(row(3)).toEqual(['2026-11-22', '2026-11-15', '신소망', '2003-04-05', '010-5555-6666', '가짜구 가짜로 2', '가짜 메모', '출석 중', 2]);  // 같은 날 두 번 체크돼도 1번
+  expect(row(3)).toEqual(['2026-11-22', '2026-11-15', '신소망', '2003-04-05', '010-5555-6666', '가짜구 가짜로 2', '가짜 메모', '재적', 2]);  // 같은 날 두 번 체크돼도 1번
   expect(sh.value(4, 3)).toBeUndefined();                                                     // 기존 교인은 안 나옴
 });
 
@@ -567,4 +567,29 @@ test('실수로 생긴 빈 "1목장"~"13목장"은 시트·알림 채널·미제
   expect(names).toEqual(['가목장', '나 목장', '다목장', '14목장']);
   expect(c.remindUnsubmitted()).toBe('sent 4');
   expect(c.pushes.at(-1).message).not.toMatch(/(^|[ ,])1목장/);
+});
+
+/* ---------- 교적부 · 연도별 소속 탭 (앱 수정 → 시트) ---------- */
+test('교적부 탭: 재적 → 장기결석자 → 퇴원, 올해 목장(목자 표시·미배정), 연락처까지. 연도별 소속 탭: 해마다 그 해 목장', () => {
+  const ss = makeSpreadsheet();
+  const ms = [{ id: 'a', name: '가하늘', birthYear: 1996, registeredAt: '2025-03-02' }, { id: 'b', name: '나쉼표', status: 'break' },
+    { id: 'c', name: '다퇴원', status: 'left' }, { id: 'd', name: '라목자' }, { id: 'e', name: '마미배정' },
+    { id: 'f', name: '나동명', birthYear: 2001 }, { id: 'g', name: '나동명', birthYear: 2005 }];
+  const gs = [{ id: '2025_g01', year: 2025, name: '정주은', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '다퇴원', mid: 'c' }] },
+    { id: 'g01', name: '은혜길', leader: '라목자', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나동명05' }] }];
+  const cs = [{ id: 'a', phone: '010-1111-2222', address: '가짜시 1', birth: '1996-01-01', memo: '가짜 메모' }];
+  run(ss, [], { groups: gs, collections: { members: ms, contacts: cs, welcome: [] }, password: false });
+  const r = ss.getSheetByName('교적부');
+  const row = (n) => Array.from({ length: 8 }, (_, c) => r.value(n, c + 1));
+  expect(row(2)).toEqual(['이름', '생년월일', '상태', '2026 목장', '전화번호', '주소', '등록일', '메모']);
+  expect(row(3)).toEqual(['가하늘', '1996-01-01', '재적', '은혜길', '010-1111-2222', '가짜시 1', '2025-03-02', '가짜 메모']);
+  const body = []; for (let n = 3; n < 12; n++) if (r.value(n, 1)) body.push([r.value(n, 1), r.value(n, 3), r.value(n, 4)]);
+  expect(body).toEqual([['가하늘', '재적', '은혜길'], ['나동명01', '재적', '미배정'], ['나동명05', '재적', '은혜길'], ['라목자', '재적', '은혜길(목자)'],
+    ['마미배정', '재적', '미배정'], ['나쉼표', '장기결석자', '미배정'], ['다퇴원', '퇴원', '']]);
+  const h = ss.getSheetByName('연도별 소속');
+  expect([1, 2, 3, 4].map(c => h.value(2, c))).toEqual(['이름', '상태', '2025', '2026']);
+  const hrow = (name) => { for (let n = 3; n < 12; n++) if (h.value(n, 1) === name) return [3, 4].map(c => h.value(n, c)); };
+  expect(hrow('가하늘')).toEqual(['정주은', '은혜길']);                     // 2025 정주은 → 2026 은혜길, 지난해는 그대로
+  expect(hrow('다퇴원')).toEqual(['정주은', '']);
+  expect(ss.sheets.slice(0, 3).map(s => s.name)).toEqual(['분기별통계', '새가족', '2026 출석현황']);   // 앞쪽 탭 순서는 그대로
 });
