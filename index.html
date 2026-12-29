@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <!-- 보안: 이 페이지가 불러오거나 연결할 수 있는 곳을 Firebase·구글 시트 스크립트·글꼴로만 제한해요 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://script.google.com https://script.googleusercontent.com https://ntfy.sh; frame-src https://youth-attendance-7a450.firebaseapp.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.googleusercontent.com https://drive.google.com; connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://script.google.com https://script.googleusercontent.com https://ntfy.sh; frame-src https://youth-attendance-7a450.firebaseapp.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>청년부 출석</title>
 <meta name="theme-color" content="#1f5c3f">
@@ -59,11 +59,28 @@ h2{font-size:18px;margin:26px 0 10px;font-weight:900}
 @media (prefers-reduced-motion:reduce){.row.mis{animation:none}}
 .badge.mis{background:var(--red);color:#fff}
 /* 새가족 페이지 위쪽 2칸 메뉴 (출석 체크 / 대조) */
-.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--panel);border-radius:12px;padding:4px;margin:0 0 14px}
+.seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:4px;background:var(--panel);border-radius:12px;padding:4px;margin:0 0 14px}
 .seg button{all:unset;box-sizing:border-box;text-align:center;min-height:44px;border-radius:9px;font-weight:700;font-size:15px;color:var(--mute);cursor:pointer}
 .seg button[aria-selected="true"]{background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 .seg button:focus-visible{outline:3px solid var(--wheat)}
 .seg .badge{margin-left:4px}
+/* 교적: 상태 필터·여러 명 선택·사진 */
+.filt{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.filt button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:20px;padding:6px 12px;font-size:14px;font-weight:700;min-height:36px;cursor:pointer}
+.filt button[aria-pressed="true"]{background:var(--green);color:var(--onG);border-color:transparent}
+.selbar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:var(--panel);border-radius:12px;padding:8px 10px;margin:0 0 10px}
+.selbar b{margin-right:auto}
+.msel{width:22px;height:22px;margin:0 0 0 6px;flex:none}
+.badge.st-break{background:light-dark(#fff4dd,#3a2e12);color:light-dark(#7a4f00,#f3c66b)}
+.badge.st-left{background:var(--panel);color:var(--mute)}
+.bstat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
+.bstat>div{background:var(--panel);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.bstat span{color:var(--mute);font-size:14px}.bstat b{font-size:26px}
+.bgrp{margin:0 0 12px}.bgrp h3{margin:0 0 6px}
+.nrow .wr{flex-wrap:wrap}.nmemo{display:block;margin-top:2px}.nedit{margin:6px 0 0}
+.photo{display:flex;align-items:center;gap:12px;margin:10px 0}
+.photo img{width:96px;height:96px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
+.photo .ph0{width:96px;height:96px;border-radius:12px;background:var(--bg);border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px}
 .tally.recon{grid-template-columns:1fr}
 /* 출석 취소 확인 창 */
 .cfm{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:20;padding:20px}
@@ -223,17 +240,26 @@ if(!DEMO){
     // 교인 명단(모두 읽기) · 연락처(새가족팀만) · 새가족팀 출석(주일마다 문서 하나)
     onMembers:(cb,err)=>F.onSnapshot(F.collection(fs,'members'),s=>cb(s.docs.map(d=>({...d.data(),id:d.id}))),err),
     getContact:async id=>{const d=await F.getDoc(F.doc(fs,'contacts',id));return d.exists()?d.data():null},
+    getContacts:async()=>{const s=await F.getDocs(F.collection(fs,'contacts'));const o={};s.forEach(d=>{o[d.id]=d.data()});return o},
+    // 목원 정보(군입대·제대·결혼 날짜, 메모): 목자·새가족팀이 적고, 로그인한 모두가 봐요
+    onNotes:(cb,err)=>F.onSnapshot(F.collection(fs,'notes'),s=>{const o={};s.forEach(d=>{o[d.id]=d.data()});cb(o)},err),
+    setNote:(id,n)=>F.setDoc(F.doc(fs,'notes',id),n),
     getNotify:async()=>{const d=await F.getDoc(F.doc(fs,'config','notify'));return d.exists()?d.data():null},
     addMember:async(id,m,c)=>{const b=F.writeBatch(fs);b.set(F.doc(fs,'members',id),m);b.set(F.doc(fs,'contacts',id),c);await b.commit()},
     setMember:(id,m)=>F.setDoc(F.doc(fs,'members',id),m),
     setContact:(id,c)=>F.setDoc(F.doc(fs,'contacts',id),c),
+    // 여러 명 상태 한꺼번에 (재적/장기결석자/퇴원). 400명씩 묶어서 저장
+    setStatuses:async list=>{for(let i=0;i<list.length;i+=400){const b=F.writeBatch(fs);list.slice(i,i+400).forEach(([id,m])=>b.set(F.doc(fs,'members',id),m));await b.commit()}},
+    // 사진(새가족팀만): 작게 줄인 JPEG 한 장
+    getPhoto:async id=>{const d=await F.getDoc(F.doc(fs,'photos',id));return d.exists()?d.data():null},
+    setPhoto:(id,p)=>F.setDoc(F.doc(fs,'photos',id),p),
     onWelcome:(date,cb,err)=>F.onSnapshot(F.doc(fs,'welcome',date),d=>cb(d.exists()?d.data():null),err),
     checkIn:(date,mid,name)=>F.setDoc(F.doc(fs,'welcome',date),{date,checked:{[mid]:{name,at:new Date().toISOString()}},updatedAt:new Date().toISOString()},{merge:true}),
     checkOut:(date,mid)=>F.updateDoc(F.doc(fs,'welcome',date),new F.FieldPath('checked',mid),F.deleteField(),'updatedAt',new Date().toISOString()),
   };
 }else{
   const load=()=>{try{return JSON.parse(localStorage.getItem('demo'))||null}catch(e){return null}};
-  let D=load()||{},role='';D={groups:{},att:{},members:{},contacts:{},welcome:{},...D};const subs=new Set();
+  let D=load()||{},role='';D={groups:{},att:{},members:{},contacts:{},welcome:{},photos:{},notes:{},...D};const subs=new Set();
   const emit=()=>{ls.set('demo',JSON.stringify(D));subs.forEach(f=>f())};
   const sub=f=>{subs.add(f);setTimeout(f,0);return()=>subs.delete(f)};
   let authCb=()=>{};
@@ -248,10 +274,16 @@ if(!DEMO){
     setAtt:async(id,d)=>{D.att[id]=d;emit()},
     onMembers:cb=>sub(()=>cb(Object.entries(D.members).map(([id,m])=>({...m,id})))),
     getContact:async id=>{if(role!=='nf')throw{code:'permission-denied'};return D.contacts[id]||null},
+    getContacts:async()=>{if(role!=='nf')throw{code:'permission-denied'};return JSON.parse(JSON.stringify(D.contacts))},
+    onNotes:cb=>sub(()=>cb(JSON.parse(JSON.stringify(D.notes)))),
+    setNote:async(id,n)=>{if(role!=='edit'&&role!=='nf')throw{code:'permission-denied'};if(!D.members[id])throw{code:'permission-denied'};D.notes[id]=n;emit()},
     getNotify:async()=>{if(role!=='nf')throw{code:'permission-denied'};return (D.config||{}).notify||null},
     addMember:async(id,m,c)=>{if(D.members[id])throw{code:'already-exists'};D.members[id]=m;D.contacts[id]=c;emit()},
     setMember:async(id,m)=>{D.members[id]=m;emit()},
     setContact:async(id,c)=>{D.contacts[id]=c;emit()},
+    setStatuses:async list=>{if(role!=='nf')throw{code:'permission-denied'};list.forEach(([id,m])=>{D.members[id]=m});emit()},
+    getPhoto:async id=>{if(role!=='nf')throw{code:'permission-denied'};return D.photos[id]||null},
+    setPhoto:async(id,p)=>{if(role!=='nf')throw{code:'permission-denied'};if(!D.members[id])throw{code:'permission-denied'};D.photos[id]=p;emit()},
     onWelcome:(date,cb)=>sub(()=>cb(D.welcome[date]||null)),
     checkIn:async(date,mid,name)=>{const w=D.welcome[date]||{date,checked:{}};w.checked[mid]={name,at:new Date().toISOString()};D.welcome[date]=w;emit()},
     checkOut:async(date,mid)=>{if(D.welcome[date])delete D.welcome[date].checked[mid];emit()}
@@ -266,11 +298,11 @@ if(!DEMO){
 let pingT=null;
 const pingSheet=()=>{if(!SHEET_SYNC_URL)return;clearTimeout(pingT);
   pingT=setTimeout(()=>{try{fetch(SHEET_SYNC_URL,{method:'POST',mode:'no-cors',keepalive:true}).catch(()=>{})}catch(e){}},3000)};
-['setGroup','delGroup','setAtt','addMember','setMember','setContact','checkIn','checkOut'].forEach(k=>{const f=store[k];store[k]=async(...a)=>{const r=await f(...a);pingSheet();return r}});
+['setGroup','delGroup','setAtt','addMember','setMember','setContact','setStatuses','setNote','checkIn','checkOut'].forEach(k=>{const f=store[k];store[k]=async(...a)=>{const r=await f(...a);pingSheet();return r}});
 
 /* ---------- 상태 ---------- */
-let groups=[],att={},loaded=false,serverOk=false,role='',unG=null,members=[],unM=null,welcome=null,unW=null;
-let view='dashboard',open=new Set(),gid=ls.get('gid')||'',draft=null,editing=false,unAtt=null;
+let groups=[],att={},loaded=false,serverOk=false,role='',unG=null,members=[],unM=null,welcome=null,unW=null,notes={},unN=null;
+let view='dashboard',open=new Set(),gid=ls.get('gid')||'',draft=null,editing=false,unAtt=null,cSub='check',nOpen='';
 const pad=n=>String(n).padStart(2,'0');
 /* ---------- 연도: 해마다 목장·목원이 바뀌어요. 목장은 연도별로 따로 두고, 지난 연도 기록은 고칠 수 없어요 ---------- */
 const kNow=()=>new Date(Date.now()+9*3600e3);   // 한국 시간
@@ -370,6 +402,33 @@ function renderLogin(box){
   // 주의: 엔터일 때만 제출. (예전 코드는 엔터가 아닌 키를 모두 막아서 글자가 안 쳐졌음)
   $('#pw').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)go()});
 }
+/* 출석체크(목자) 위쪽 메뉴: [출석 체크] [목원 정보] */
+const checkSeg=()=>`<div class="seg" role="tablist" aria-label="출석체크 메뉴"><button role="tab" id="cTabC" data-csub="check" aria-selected="${cSub==='check'}">출석 체크</button><button role="tab" id="cTabI" data-csub="info" aria-selected="${cSub==='info'}">목원 정보</button></div>`;
+function bindCheckSeg(){document.querySelectorAll('[data-csub]').forEach(b=>b.onclick=()=>{if(cSub===b.dataset.csub)return;cSub=b.dataset.csub;nOpen='';renderCheck()})}
+/* 목원 정보: 군입대·제대·결혼 날짜와 메모. 교인 명단과 연결된 사람만 적을 수 있어요 */
+const midOfRoster=m=>m.mid||uniqueNames(members)[m.name]||'';
+const ymdDot=d=>String(d||'').replace(/-/g,'.');
+function serving(n,t=today()){return !!(n&&n.enlist&&n.enlist<=t&&!(n.discharge&&n.discharge<=t))}
+function noteBadges(n){if(!n)return '';const b=[];
+  if(serving(n))b.push(`<span class="badge st-break">군 복무 중${n.discharge?' · '+ymdDot(n.discharge)+' 제대':''}</span>`);
+  else if(n.discharge&&n.discharge<=today())b.push(`<span class="badge st-left">${ymdDot(n.discharge)} 제대</span>`);
+  else if(n.enlist)b.push(`<span class="badge st-left">${ymdDot(n.enlist)} 입대 예정</span>`);
+  if(n.married)b.push(`<span class="badge st-left">${ymdDot(n.married)} 결혼</span>`);return b.join('')}
+function noteRow(m){const id=midOfRoster(m),n=id?notes[id]:null,opened=id&&nOpen===id;
+  return `<div class="nrow"><div class="wr"><button class="wname" data-nopen="${esc(id)}" ${id?'':'disabled'} aria-expanded="${!!opened}"><b>${esc(m.name)}</b> ${noteBadges(n)}
+    ${n&&n.memo?`<span class="note nmemo">${esc(n.memo.split('\n')[0].slice(0,40))}</span>`:''}${id?'':'<span class="note"> · 교인 명단과 연결되지 않아 적을 수 없어요(‘명단 수정’에서 연결)</span>'}</button></div>
+    ${opened?`<div class="panel nedit"><div class="grid2"><div class="field"><label for="nEn">군입대</label><input type="date" id="nEn" value="${esc(n?.enlist||'')}"></div>
+      <div class="field"><label for="nDi">제대</label><input type="date" id="nDi" value="${esc(n?.discharge||'')}"></div></div>
+      <div class="field" style="max-width:50%"><label for="nMa">결혼</label><input type="date" id="nMa" value="${esc(n?.married||'')}"></div>
+      <div class="field"><label for="nMemo">메모 (장기결석 사유 등)</label><textarea id="nMemo" rows="3" placeholder="${esc(m.name)} 장기결석 사유: ">${esc(n?.memo||'')}</textarea></div>
+      <div class="actions"><button class="btn sm" id="nSave">저장</button><button class="btn ghost sm" id="nCancel">닫기</button><span class="note" id="nMsg"></span></div></div>`:''}</div>`}
+function bindNotes(box,ms){box.querySelectorAll('[data-nopen]').forEach(b=>b.onclick=()=>{const id=b.dataset.nopen;if(!id)return;nOpen=nOpen===id?'':id;renderCheck()});
+  const sv=box.querySelector('#nSave');if(!sv)return;
+  box.querySelector('#nCancel').onclick=()=>{nOpen='';renderCheck()};
+  sv.onclick=async()=>{const en=$('#nEn').value,di=$('#nDi').value,ma=$('#nMa').value,memo=$('#nMemo').value.trim().slice(0,1000),msg=$('#nMsg');
+    if(en&&di&&di<en){msg.textContent='제대일이 입대일보다 앞이에요';return}
+    sv.disabled=true;try{await store.setNote(nOpen,{enlist:en,discharge:di,married:ma,memo,updatedAt:new Date().toISOString()});toast('저장했어요');nOpen='';renderCheck()}
+    catch(e){msg.textContent=errMsg(e);sv.disabled=false}}}
 function renderCheck(){
   const box=$('#checkBody');
   if(role!=='edit'){box.innerHTML=`<div class="panel"><h2 style="margin-top:0">${role==='nf'?'새가족팀으로 들어오셨어요':'보기 전용으로 들어오셨어요'}</h2>
@@ -417,6 +476,11 @@ function renderCheck(){
     $('#eCancel').onclick=()=>{editing=false;renderCheck()};
     const del=$('#eDel');del.onclick=async()=>{if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='정말 삭제할까요?';del.className='btn danger';return}
       try{await store.delGroup(g.id);editing=false;gid='';toast('삭제했어요')}catch(e){toast(errMsg(e))}};
+  }else if(cSub==='info'){
+    box.innerHTML=checkSeg()+picker+`<div class="ghead"><h2>${esc(g.name)} 목원 정보 <span class="note">목자 ${esc(g.leader||'-')}</span></h2></div>
+      <p class="note">군입대·제대·결혼 날짜와 메모(장기결석 사유 등)를 적어 두면 새가족팀과 구글 시트에도 보여요. 이름을 눌러 적어 주세요.</p>
+      <div class="wlist" id="nList">${ms.map(m=>noteRow(m)).join('')||'<div class="empty">명단이 비어 있어요.</div>'}</div>`+foot;
+    bindCheckSeg();bindNotes(box,ms);
   }else{
     // 상태: 'O' = 목장모임까지 참석, 'W' = 예배만(△), '' = 결석(X)
     if(!draft||draft.gid!==g.id){const st=new Map();(a?.present||[]).forEach(n=>st.set(n,'O'));(a?.worship||[]).forEach(n=>st.set(n,'W'));
@@ -425,7 +489,7 @@ function renderCheck(){
     const cntText=()=>{let o=0,w=0;ms.forEach(m=>{const v=S(m.name);if(v==='O')o++;else if(v==='W')w++});return `<b>${o+w}</b> / ${ms.length}명 출석 <span class="note">(O ${o} · △ ${w})</span>`};
     const paint=(b,n)=>{const v=S(n);b.setAttribute('aria-pressed',v==='O'?'true':v==='W'?'mixed':'false');b.querySelector('.dot').textContent=v==='W'?'△':'✓';$('#cnt').innerHTML=cntText()};
     const ro=!recOpen(date);   // 한 달이 지난 날짜: 보기만
-    box.innerHTML=picker+`<div class="ghead"><h2>${esc(g.name)} <span class="note">목자 ${esc(g.leader||'-')}</span></h2><button class="btn ghost sm" id="edit">명단 수정</button></div>
+    box.innerHTML=checkSeg()+picker+`<div class="ghead"><h2>${esc(g.name)} <span class="note">목자 ${esc(g.leader||'-')}</span></h2><button class="btn ghost sm" id="edit">명단 수정</button></div>
     ${ro?`<p class="lockmsg">한 달이 지난 기록이라 고칠 수 없어요. ${oldestEditable().replace(/-/g,'.')} 이후 기록만 고칠 수 있어요.</p>`:''}
     <p class="note">${a?'이미 제출된 기록이 있어요. 고쳐서 다시 제출하면 덮어써요.':ms.length?'이름을 누르면 O(목장모임까지 참석), <b>꾹 누르면 △(예배만)</b>예요.':'명단이 비어 있어요. ‘명단 수정’을 눌러 이름을 넣어 주세요.'}</p>
     ${ms.length&&!ro?`<div class="actions"><button class="btn ghost sm" id="all">전체 출석</button><button class="btn ghost sm" id="none">전체 해제</button></div>`:''}
@@ -433,6 +497,7 @@ function renderCheck(){
     <div class="field"><label for="guests">방문자 (처음 온 사람, 쉼표로 구분)</label><input type="text" id="guests" value="${esc(draft.guests)}" placeholder="예: 홍길동, 김철수"></div>
     <div class="field"><label for="memo">메모 (선택) · 대시보드 맨 아래에 목장별로 모여요</label><textarea id="memo" rows="3" placeholder="기도제목, 결석 사유 등">${esc(draft.note)}</textarea></div>
     ${ro?'':`<div class="sticky"><span id="cnt">${cntText()}</span><button class="btn" id="submit">${a?'다시 제출':'제출하기'}</button></div>`}`+foot;
+    bindCheckSeg();
     $('#edit').onclick=()=>{editing=true;linkSel={};renderCheck()};
     // 짧게 누르기: 결석↔O (△이면 결석으로), 꾹 누르기(0.5초): △
     box.querySelectorAll('.m').forEach(b=>{const n=b.dataset.n;let t=null,longDone=false;
@@ -497,7 +562,51 @@ async function alertNewcomer(label,reg){
 }
 
 /* ---------- 새가족팀: 이름 검색 출석, 연락처, 새가족 등록 ---------- */
-let wq='',wOpen='',wReg=false,wSub='check';const cCache={};
+let wq='',wOpen='',wReg=false,wSub='check';const cCache={},pCache={};
+/* 교적: 상태 이름(출결버스와 같게), 필터, 여러 명 선택 */
+const ST={active:'재적',break:'장기결석자',left:'퇴원'},stOf=m=>m.status||'active';
+let mF='active',mq='',mOpen='',mSel=null;
+/* 월별 생일자: 생일(연락처의 생년월일)은 새가족팀만 읽을 수 있어요. 처음 열 때 한 번 불러와요 */
+let bMonth=Number(today().slice(5,7)),allC=null,allCAt=0;
+async function loadContacts(){if(allC&&Date.now()-allCAt<60000)return allC;allC=await store.getContacts();allCAt=Date.now();return allC}
+// 그 달 생일자(재적만)를 목장별로: [{g:'가목장', list:[{day, m}]}], 미배정은 맨 뒤
+function bdayGroups(month,contacts){const asg=yearAssign(),out={};
+  members.filter(m=>stOf(m)==='active').forEach(m=>{const b=String((contacts[m.id]||{}).birth||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(b)||Number(b.slice(5,7))!==month)return;
+    const g=(asg[m.id]||'').replace(/\(목자\)$/,'')||'';(out[g]=out[g]||[]).push({day:Number(b.slice(8,10)),m})});
+  const order=sorted().map(g=>g.name);
+  return Object.keys(out).sort((a,b)=>(a===''?1:0)-(b===''?1:0)||(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99)||a.localeCompare(b,'ko'))
+    .map(g=>({g,list:out[g].sort((x,y)=>x.day-y.day||x.m.name.localeCompare(y.m.name,'ko'))}))}
+const gLabel=n=>/목장$/.test(n)?n:n+' 목장';   // '정주은' → '정주은 목장', '가목장'은 그대로
+async function drawBday(){const el=$('#bBody');if(!el)return;$('#bTitle').textContent=`${bMonth}월 생일자`;
+  let c;try{c=await loadContacts()}catch(e){el.innerHTML=`<p>${esc(errMsg(e))}</p>`;return}
+  if(!el.isConnected)return;
+  const gs=bdayGroups(bMonth,c),cakes=gs.filter(x=>x.g).length,total=gs.reduce((n,x)=>n+x.list.length,0);
+  const noBirth=members.filter(m=>stOf(m)==='active'&&!/^\d{4}-\d{2}-\d{2}$/.test(String((c[m.id]||{}).birth||''))).length;
+  el.innerHTML=`<div class="bstat"><div><span>생일자</span><b id="bTotal">${total}명</b></div><div><span>케이크 필요한 목장</span><b id="bCakes">${cakes}곳</b></div></div>
+    ${gs.map(x=>`<div class="bgrp"><h3>${x.g?esc(gLabel(x.g)):'목장 미배정'} <span class="note">${x.list.length}명</span></h3>
+      <div class="chips">${x.list.map(o=>`<span class="chip">${bMonth}/${o.day} ${esc(L(o.m))}</span>`).join('')}</div></div>`).join('')||'<div class="empty">이 달 생일자가 없어요.</div>'}
+    <p class="note">재적 교인만 세요. 생일 정보가 없는 재적 ${noBirth}명은 빠져 있어요(교인 카드에서 넣을 수 있어요).</p>`}
+// 이미지로 저장: 그 달 생일자 목록을 PNG 한 장으로 그려서 내려받아요
+async function saveBdayImage(){let c;try{c=await loadContacts()}catch(e){toast(errMsg(e));return}
+  const gs=bdayGroups(bMonth,c),W=720,pad=40,lh=50,cv=document.createElement('canvas'),Y=curYear();
+  const lines=[];gs.forEach(x=>{lines.push({h:`${x.g?gLabel(x.g):'목장 미배정'} (${x.list.length}명)`});
+    let row='';x.list.forEach(o=>{const t=`${bMonth}/${o.day} ${L(o.m)}`;if((row+'   '+t).length>28){lines.push({t:row});row=t}else row=row?row+'   '+t:t});if(row)lines.push({t:row})});
+  const cakes=gs.filter(x=>x.g).length,total=gs.reduce((n,x)=>n+x.list.length,0);
+  cv.width=W;cv.height=pad*2+110+Math.max(1,lines.length)*lh;const g=cv.getContext('2d');
+  g.fillStyle='#ffffff';g.fillRect(0,0,cv.width,cv.height);g.fillStyle='#1f5c3f';g.fillRect(0,0,W,90);
+  g.fillStyle='#ffffff';g.font='bold 40px "Pretendard","Apple SD Gothic Neo",sans-serif';g.fillText(`${bMonth}월 생일자`,pad,60);
+  g.font='20px "Pretendard","Apple SD Gothic Neo",sans-serif';g.textAlign='right';g.fillText(`강서성결교회 청년부 · ${total}명 · 케이크 ${cakes}곳`,W-pad,58);g.textAlign='left';
+  let y=90+pad+10;g.fillStyle='#222';
+  if(!lines.length){g.font='22px sans-serif';g.fillText('이 달 생일자가 없어요.',pad,y+8)}
+  lines.forEach(l=>{if(l.h){g.font='bold 28px "Pretendard","Apple SD Gothic Neo",sans-serif';g.fillStyle='#1f5c3f';g.fillText(l.h,pad,y+8)}else{g.font='26px "Pretendard","Apple SD Gothic Neo",sans-serif';g.fillStyle='#222';g.fillText(l.t,pad+16,y+8)}y+=lh});
+  const name=`birthday-${Y}-${String(bMonth).padStart(2,'0')}.png`;   // 영문 파일 이름: 일부 브라우저가 한글 이름을 지워요
+  cv.toBlob(b=>{if(!b){toast('이미지를 만들지 못했어요');return}const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(u),4000);toast('생일자 이미지를 저장했어요')},'image/png')}
+// 올해 목장 배정: 교인 id → 목장 이름 (명단 연결 → 하나뿐인 이름, 목자는 '(목자)')
+function yearAssign(y=curYear()){const uniq=uniqueNames(members),map={};
+  groups.filter(g=>gYear(g)===y&&!strayDefault(g)).sort((a,b)=>(a.order??99)-(b.order??99)).forEach(g=>{
+    (g.members||[]).forEach(x=>{const id=x.mid||uniq[x.name];if(id&&!map[id])map[id]=g.name});
+    const lid=g.leader&&uniq[g.leader];if(lid&&!map[lid])map[lid]=g.name+'(목자)'});return map}
 const memberIdFor=(name,birth)=>'m_'+birth.replace(/-/g,'')+'_'+name.replace(/[\/\s]+/g,'');   // 시트 가져오기와 같은 규칙
 const fmtPhone=v=>{let d=String(v||'').replace(/\D/g,'');if(d.length===10&&d[0]==='1')d='0'+d;
   return d.length===11?d.slice(0,3)+'-'+d.slice(3,7)+'-'+d.slice(7):d.length===10?d.slice(0,3)+'-'+d.slice(3,6)+'-'+d.slice(6):''};
@@ -508,10 +617,12 @@ function renderWelcome(){
     <p>새가족 출석 체크와 등록은 <b>새가족팀 비밀번호</b>로 들어와야 할 수 있어요. 목장 출석은 ‘출석체크’ 탭에서 해 주세요.</p>
     <button class="btn ghost" id="lo3">로그아웃</button></div>`;$('#lo3').onclick=()=>store.logout();return}
   if(role!=='nf'){box.innerHTML=`<div class="panel"><h2 style="margin-top:0">새가족팀 전용이에요</h2><p>새가족팀 비밀번호로 들어와야 볼 수 있어요.</p></div>`;return}
-  if(typing('#v-welcome')&&box.querySelector('#ws')){drawWResults();drawWChecked();drawRecon();return}
+  if(typing('#v-welcome')&&box.querySelector('#ws')){drawWResults();drawWChecked();drawRecon();drawMembers();return}
   const open=yearOpen(curYear()),n=Object.keys(checked()).length;
   box.innerHTML=`<div class="seg" role="tablist" aria-label="새가족 페이지">
       <button role="tab" id="wTabC" data-wsub="check" aria-controls="wPaneC" aria-selected="${wSub==='check'}">출석 체크</button>
+      <button role="tab" id="wTabM" data-wsub="roster" aria-controls="wPaneM" aria-selected="${wSub==='roster'}">교적</button>
+      <button role="tab" id="wTabB" data-wsub="bday" aria-controls="wPaneB" aria-selected="${wSub==='bday'}">생일</button>
       <button role="tab" id="wTabR" data-wsub="recon" aria-controls="wPaneR" aria-selected="${wSub==='recon'}">대조<span class="badge mis" id="wMisN" hidden></span></button></div>
     <div id="wPaneC" role="tabpanel" aria-labelledby="wTabC" ${wSub==='check'?'':'hidden'}>
     <div class="ghead"><h2>새가족팀 출석 <span class="note">${date.replace(/-/g,'.')} 주일 · <b id="wN">${n}</b>명</span></h2>
@@ -522,16 +633,30 @@ function renderWelcome(){
     <div id="wRes" class="wlist"></div>
     <h3>오늘 출석 체크한 사람</h3><div id="wChk" class="wlist"></div>
     <div id="wCard"></div></div>
+    <div id="wPaneM" role="tabpanel" aria-labelledby="wTabM" ${wSub==='roster'?'':'hidden'}>
+    <div class="ghead"><h2>교적 <span class="note" id="mN"></span></h2><button class="btn sm ghost" id="mSelBtn" aria-pressed="${!!mSel}">${mSel?'선택 끝':'여러 명 선택'}</button></div>
+    <div class="filt" id="mFilt" role="group" aria-label="상태로 보기"></div>
+    <div class="field"><label for="mq">이름 검색</label><input type="search" id="mq" placeholder="이름 두세 글자" autocomplete="off" value="${esc(mq)}"></div>
+    <div id="mBar"></div><div id="mCard"></div><div id="mList" class="wlist"></div></div>
+    <div id="wPaneB" role="tabpanel" aria-labelledby="wTabB" ${wSub==='bday'?'':'hidden'}>
+    <div class="ghead"><div class="actions" style="margin:0;align-items:center"><button class="btn ghost sm" id="bPrev" aria-label="이전 달">◀</button>
+      <h2 style="margin:0" id="bTitle"></h2><button class="btn ghost sm" id="bNext" aria-label="다음 달">▶</button></div>
+      <button class="btn sm" id="bSave">이미지로 저장</button></div>
+    <div id="bBody"><div class="empty">불러오는 중…</div></div></div>
     <div id="wPaneR" role="tabpanel" aria-labelledby="wTabR" ${wSub==='recon'?'':'hidden'}>
     <h2 style="margin-top:0">대조 · 새가족팀 체크 ↔ 목자 체크</h2><div id="wRecon"></div></div>`;
   box.querySelectorAll('[data-wsub]').forEach(b=>b.onclick=()=>{wSub=b.dataset.wsub;
     box.querySelectorAll('[data-wsub]').forEach(x=>x.setAttribute('aria-selected',String(x===b)));
-    $('#wPaneC').hidden=wSub!=='check';$('#wPaneR').hidden=wSub!=='recon'});
+    $('#wPaneC').hidden=wSub!=='check';$('#wPaneM').hidden=wSub!=='roster';$('#wPaneB').hidden=wSub!=='bday';$('#wPaneR').hidden=wSub!=='recon';if(wSub==='bday')drawBday()});
+  $('#bPrev').onclick=()=>{bMonth=bMonth===1?12:bMonth-1;drawBday()};$('#bNext').onclick=()=>{bMonth=bMonth===12?1:bMonth+1;drawBday()};
+  $('#bSave').onclick=saveBdayImage;
+  $('#mq').oninput=e=>{mq=e.target.value;drawMembers()};
+  $('#mSelBtn').onclick=e=>{mSel=mSel?null:new Set();e.target.textContent=mSel?'선택 끝':'여러 명 선택';e.target.setAttribute('aria-pressed',String(!!mSel));drawMembers()};
   $('#ws').oninput=e=>{wq=e.target.value;drawWResults()};
   if(open)$('#wRegBtn').onclick=()=>{wReg=!wReg;drawWReg()};
-  drawWReg();drawWResults();drawWChecked();drawWCard();drawRecon();
+  drawWReg();drawWResults();drawWChecked();drawWCard();drawRecon();drawMembers();drawMCard();if(wSub==='bday')drawBday();
 }
-const wRow=(m,on)=>`<div class="wr"><button class="wname" data-card="${esc(m.id)}"><b>${esc(L(m))}</b> <span class="note">${esc(mLabel(m))}${(m.status||'active')!=='active'?' · '+({break:'쉬는 중',left:'떠남'}[m.status]):''}</span></button>
+const wRow=(m,on)=>`<div class="wr"><button class="wname" data-card="${esc(m.id)}"><b>${esc(L(m))}</b> <span class="note">${esc(mLabel(m))}${stOf(m)!=='active'?' · '+ST[stOf(m)]:''}</span></button>
   ${yearOpen(curYear())&&recOpen(date)?`<button class="btn sm ${on?'ghost':''}" data-chk="${esc(m.id)}" aria-pressed="${on}">${on?'✓ 출석 취소':'출석'}</button>`:on?'<span class="badge ok">출석</span>':''}</div>`;
 function bindW(el){
   el.querySelectorAll('[data-chk]').forEach(b=>b.onclick=async()=>{const id=b.dataset.chk,m=members.find(x=>x.id===id),on=!!checked()[id];
@@ -555,30 +680,98 @@ function drawWChecked(){const el=$('#wChk');if(!el)return;const c=checked();
   const list=Object.entries(c).map(([id,v])=>members.find(m=>m.id===id)||{id,name:v.name}).sort((a,b)=>String(c[a.id].at).localeCompare(String(c[b.id].at)));
   $('#wN')&&($('#wN').textContent=list.length);
   el.innerHTML=list.map(m=>wRow(m,true)).join('')||'<div class="empty">아직 체크한 사람이 없어요.</div>';bindW(el)}
-async function drawWCard(){const el=$('#wCard');if(!el)return;const id=wOpen;if(!id){el.innerHTML='';return}
+function drawWCard(){drawCard($('#wCard'),wOpen,()=>{wOpen='';drawWCard()})}
+function drawMCard(){drawCard($('#mCard'),mOpen,()=>{mOpen='';drawMCard()})}
+// 교인 카드: 사진 · 연락처 · 상태 · 연도별 소속 (새가족팀만)
+async function drawCard(el,id,close){if(!el)return;if(!id){el.innerHTML='';return}
   const m=members.find(x=>x.id===id);if(!m){el.innerHTML='';return}
   el.innerHTML=`<div class="panel card" role="dialog" aria-label="${esc(m.name)} 연락처"><p class="note">연락처 불러오는 중…</p></div>`;
   let c=cCache[id];if(!c){try{c=cCache[id]=(await store.getContact(id))||{}}catch(e){el.innerHTML=`<div class="panel card"><p>${esc(errMsg(e))}</p></div>`;return}}
-  if(wOpen!==id)return;
+  if(!el.isConnected||(el.id==='wCard'?wOpen:mOpen)!==id)return;
   const tel=String(c.phone||'').replace(/[^0-9+]/g,'');
+  const hist=memberHistory(m);
   el.innerHTML=`<div class="panel card" role="dialog" aria-label="${esc(m.name)} 연락처">
-    <div class="ghead"><h3 style="margin:0">${esc(L(m))} <span class="note">${esc(mLabel(m))}</span></h3><button class="btn ghost sm" id="cClose" aria-label="닫기">닫기</button></div>
-    <dl class="kv"><dt>전화</dt><dd>${c.phone?`<a href="tel:${esc(tel)}" class="tel">${esc(c.phone)}</a>`:'<span class="note">없음</span>'}</dd>
+    <div class="ghead"><h3 style="margin:0">${esc(L(m))} <span class="note">${esc(mLabel(m))}</span></h3><button class="btn ghost sm" data-cclose aria-label="닫기">닫기</button></div>
+    <div class="photo" data-photo><div class="ph0">불러오는 중</div></div>
+    <dl class="kv"><dt>상태</dt><dd>${esc(ST[stOf(m)])}</dd>
+    <dt>전화</dt><dd>${c.phone?`<a href="tel:${esc(tel)}" class="tel">${esc(c.phone)}</a>`:'<span class="note">없음</span>'}</dd>
     <dt>주소</dt><dd>${esc(c.address||'')||'<span class="note">없음</span>'}</dd>
     <dt>생일</dt><dd>${esc(c.birth||'')||'<span class="note">없음</span>'}</dd>
     ${m.firstVisit?`<dt>처음 온 날</dt><dd>${esc(m.firstVisit)}</dd>`:''}${m.registeredAt?`<dt>등록일</dt><dd>${esc(m.registeredAt)}</dd>`:''}
-    ${c.memo?`<dt>메모</dt><dd>${esc(c.memo)}</dd>`:''}</dl>
-    <details><summary>연락처 고치기</summary>
+    ${c.memo?`<dt>메모</dt><dd>${esc(c.memo)}</dd>`:''}
+    ${(()=>{const n=notes[id];if(!n)return '';return `${n.enlist?`<dt>군입대</dt><dd>${esc(n.enlist)}</dd>`:''}${n.discharge?`<dt>제대</dt><dd>${esc(n.discharge)}</dd>`:''}${n.married?`<dt>결혼</dt><dd>${esc(n.married)}</dd>`:''}${n.memo?`<dt>목자 메모</dt><dd style="white-space:pre-line">${esc(n.memo)}</dd>`:''}`})()}
+    <dt>연도별 소속</dt><dd data-hist>${hist.length?hist.map(([y,g])=>`${y} ${esc(g)}`).join('<br>'):'<span class="note">목장 기록 없음</span>'}</dd></dl>
+    <details><summary>연락처·상태 고치기</summary>
       <div class="field"><label for="cPhone">전화번호 (필수)</label><input id="cPhone" inputmode="tel" value="${esc(c.phone||'')}"></div>
       <div class="field"><label for="cAddr">주소</label><input id="cAddr" value="${esc(c.address||'')}"></div>
       <div class="field"><label for="cMemo">메모</label><textarea id="cMemo" rows="2">${esc(c.memo||'')}</textarea></div>
-      <div class="field"><label for="cStatus">상태</label><select id="cStatus">${[['active','출석 중'],['break','쉬는 중'],['left','떠남']].map(([v,t])=>`<option value="${v}" ${(m.status||'active')===v?'selected':''}>${t}</option>`).join('')}</select></div>
+      <div class="field"><label for="cStatus">상태</label><select id="cStatus">${[['active','재적'],['break','장기결석자'],['left','퇴원']].map(([v,t])=>`<option value="${v}" ${stOf(m)===v?'selected':''}>${t}</option>`).join('')}</select></div>
       <div class="actions"><button class="btn sm" id="cSave">저장</button><span class="note" id="cMsg"></span></div></details></div>`;
-  $('#cClose').onclick=()=>{wOpen='';drawWCard()};
-  $('#cSave').onclick=async()=>{const phone=fmtPhone($('#cPhone').value);if(!phone){$('#cMsg').textContent='전화번호를 확인해 주세요';return}
-    const nc={phone,address:$('#cAddr').value.trim(),birth:c.birth||'',memo:$('#cMemo').value.trim()};
+  el.querySelector('[data-cclose]').onclick=close;
+  drawPhoto(el.querySelector('[data-photo]'),m);
+  el.querySelector('#cSave').onclick=async()=>{const phone=fmtPhone(el.querySelector('#cPhone').value),msg=el.querySelector('#cMsg');if(!phone){msg.textContent='전화번호를 확인해 주세요';return}
+    const nc={phone,address:el.querySelector('#cAddr').value.trim(),birth:c.birth||'',memo:el.querySelector('#cMemo').value.trim()},st=el.querySelector('#cStatus').value;
     const {id:_,...mm}=m;
-    try{await store.setContact(id,nc);if((m.status||'active')!==$('#cStatus').value)await store.setMember(id,{...mm,status:$('#cStatus').value});cCache[id]=nc;toast('저장했어요');drawWCard()}catch(e){$('#cMsg').textContent=errMsg(e)}};
+    try{await store.setContact(id,nc);if(stOf(m)!==st)await store.setMember(id,{...mm,status:st});cCache[id]=nc;toast('저장했어요');drawCard(el,id,close)}catch(e){msg.textContent=errMsg(e)}};
+  if(el.id==='mCard')el.scrollIntoView({block:'nearest'});
+}
+// 연도별 소속: 해마다 그 해 목장 명단(또는 목자)으로 찾아요. 지난해 목장은 그대로라 기록이 남아요
+function memberHistory(m){const uniq=uniqueNames(members),out=[];
+  [...new Set(groups.map(gYear))].sort().forEach(y=>{const gs=groups.filter(g=>gYear(g)===y&&!strayDefault(g));
+    const g=gs.find(g=>(g.members||[]).some(x=>(x.mid||uniq[x.name])===m.id));
+    const lg=!g&&gs.find(g=>g.leader&&uniq[g.leader]===m.id);
+    if(g)out.push([y,g.name]);else if(lg)out.push([y,lg.name+' (목자)'])});
+  return out}
+// 사진: 새가족팀만 봐요. 작게 줄여서(긴 쪽 360px) 저장해요
+async function drawPhoto(box,m){if(!box)return;let p=pCache[m.id];
+  if(p===undefined){try{p=pCache[m.id]=(await store.getPhoto(m.id))||null}catch(e){box.innerHTML=`<span class="note">${esc(errMsg(e))}</span>`;return}}
+  if(!box.isConnected)return;
+  const src=p&&(p.data||p.url)||'',has=!!src;   // 앱에서 올린 사진 → 없으면 '메인' 시트 사진
+  box.innerHTML=`${has?`<img src="${esc(src)}" alt="${esc(L(m))} 사진" referrerpolicy="no-referrer">`:'<div class="ph0">사진 없음</div>'}
+    <div><label class="btn sm ghost" style="display:inline-flex">사진 ${has?'바꾸기':'올리기'}<input type="file" accept="image/*" data-pfile hidden></label>
+    ${has?'<button class="btn sm ghost" data-pdel>사진 지우기</button>':''}</div>`;
+  box.querySelector('[data-pfile]').onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;
+    const old=pCache[m.id];try{const data=await shrinkPhoto(f);const np={data,url:old?.url||'',updatedAt:new Date().toISOString()};pCache[m.id]=np;await store.setPhoto(m.id,np);toast('사진을 올렸어요');redrawPhoto(box,m)}
+    catch(err){pCache[m.id]=old;redrawPhoto(box,m);toast(err&&err.code?errMsg(err):'사진을 읽지 못했어요. 다른 사진으로 해 주세요')}};
+  const del=box.querySelector('[data-pdel]');
+  if(del)del.onclick=async()=>{if(!await askYesNo('사진을 지울까요?',L(m)))return;
+    const old=pCache[m.id];try{const np={data:'',url:'',updatedAt:new Date().toISOString()};pCache[m.id]=np;await store.setPhoto(m.id,np);toast('사진을 지웠어요');redrawPhoto(box,m)}catch(err){pCache[m.id]=old;redrawPhoto(box,m);toast(errMsg(err))}};
+}
+// 저장하는 동안 화면이 다시 그려졌으면(새 카드) 그 카드의 사진 칸을 다시 그려요
+function redrawPhoto(box,m){const b=box.isConnected?box:document.querySelector(`#${box.closest('[id]')?.id||'mCard'} [data-photo]`)||document.querySelector('#mCard [data-photo],#wCard [data-photo]');if(b)drawPhoto(b,m)}
+function shrinkPhoto(file){return new Promise((res,rej)=>{const r=new FileReader();r.onerror=rej;r.onload=()=>{const img=new Image();img.onerror=rej;
+  img.onload=()=>{const k=Math.min(1,360/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);let q=.82,d=c.toDataURL('image/jpeg',q);while(d.length>150000&&q>.35){q-=.1;d=c.toDataURL('image/jpeg',q)}
+    d.length>190000?rej(new Error('too big')):res(d)};img.src=r.result};r.readAsDataURL(file)})}
+// 교적 목록: 상태 필터(재적·장기결석자·퇴원·미배정) + 검색 + 여러 명 선택해서 한꺼번에 상태 바꾸기
+function drawMembers(){const list=$('#mList');if(!list)return;
+  const asg=yearAssign(),cnt={active:0,break:0,left:0,none:0};
+  members.forEach(m=>{cnt[stOf(m)]++;if(stOf(m)!=='left'&&!asg[m.id])cnt.none++});
+  $('#mFilt').innerHTML=[['active','재적'],['break','장기결석자'],['left','퇴원'],['none',curYear()+' 목장 미배정']]
+    .map(([k,t])=>`<button data-mf="${k}" aria-pressed="${mF===k}">${t} ${cnt[k]}</button>`).join('');
+  $('#mFilt').querySelectorAll('[data-mf]').forEach(b=>b.onclick=()=>{mF=b.dataset.mf;drawMembers()});
+  const q=mq.trim(),shown=members.filter(m=>mF==='none'?stOf(m)!=='left'&&!asg[m.id]:stOf(m)===mF).filter(m=>!q||m.name.includes(q))
+    .sort((a,b)=>a.name.localeCompare(b.name,'ko')||(a.birthYear||0)-(b.birthYear||0));
+  $('#mN').textContent=`${shown.length}명`;
+  if(mSel)[...mSel].forEach(id=>{if(!members.some(m=>m.id===id))mSel.delete(id)});
+  const bar=$('#mBar');
+  bar.innerHTML=!mSel?'':`<div class="selbar" role="region" aria-label="선택한 사람 상태 바꾸기"><label class="note"><input type="checkbox" id="mAll" ${shown.length&&shown.every(m=>mSel.has(m.id))?'checked':''}> 보이는 사람 모두</label>
+    <b id="mSelN">${mSel.size}명 선택</b><button class="btn sm" data-bulk="active">재적으로</button><button class="btn sm ghost" data-bulk="break">장기결석자로</button></div>`;
+  list.innerHTML=shown.map(m=>`<div class="wr">${mSel?`<input type="checkbox" class="msel" data-sel="${esc(m.id)}" ${mSel.has(m.id)?'checked':''} aria-label="${esc(L(m))} 선택">`:''}
+    <button class="wname" data-mcard="${esc(m.id)}"><b>${esc(L(m))}</b> <span class="note">${m.birthYear?String(m.birthYear).slice(2)+'년생 · ':''}${esc(asg[m.id]||'목장 미배정')}</span></button>
+    ${stOf(m)!=='active'?`<span class="badge st-${stOf(m)}">${ST[stOf(m)]}</span>`:''}</div>`).join('')||'<div class="empty">해당하는 사람이 없어요.</div>';
+  list.querySelectorAll('[data-mcard]').forEach(b=>b.onclick=()=>{mOpen=mOpen===b.dataset.mcard?'':b.dataset.mcard;drawMCard()});
+  list.querySelectorAll('[data-sel]').forEach(b=>b.onchange=()=>{b.checked?mSel.add(b.dataset.sel):mSel.delete(b.dataset.sel);drawMembers()});
+  if(!mSel)return;
+  $('#mAll').onchange=e=>{shown.forEach(m=>e.target.checked?mSel.add(m.id):mSel.delete(m.id));drawMembers()};
+  bar.querySelectorAll('[data-bulk]').forEach(b=>b.onclick=async()=>{const v=b.dataset.bulk,ids=[...mSel];
+    if(!ids.length){toast('먼저 사람을 골라 주세요');return}
+    const todo=ids.map(id=>members.find(m=>m.id===id)).filter(m=>m&&stOf(m)!==v);
+    if(!todo.length){toast(`모두 이미 ‘${ST[v]}’이에요`);return}
+    if(!await askYesNo(`${todo.length}명을 ‘${ST[v]}’(으)로 바꿀까요?`,todo.slice(0,5).map(L).join(', ')+(todo.length>5?` 외 ${todo.length-5}명`:'')))return;
+    b.disabled=true;
+    try{await store.setStatuses(todo.map(m=>{const {id,...mm}=m;return [id,{...mm,status:v}]}));mSel.clear();drawMembers();toast(`${todo.length}명을 ‘${ST[v]}’(으)로 바꿨어요`)}
+    catch(e){toast(errMsg(e));b.disabled=false}});
 }
 function drawWReg(){const el=$('#wRegBox');if(!el)return;if(!wReg){el.innerHTML='';return}
   el.innerHTML=`<div class="panel"><h3 style="margin-top:0">새가족 등록</h3>
@@ -634,13 +827,14 @@ function subAtt(){subWelcome();unAtt&&unAtt();unAtt=null;att={};if(!role)return;
 let timer=null;
 function subAll(){
   unG&&unG();unG=null;groups=[];loaded=false;serverOk=false;clearTimeout(timer);
-  unM&&unM();unM=null;members=[];
+  unM&&unM();unM=null;members=[];unN&&unN();unN=null;notes={};
   if(!role){subAtt();return}
   timer=setTimeout(()=>{if(!loaded)netWarn('데이터를 불러오지 못하고 있어요. 인터넷 연결을 확인해 주세요.')},10000);
   unG=store.onGroups((list,cache)=>{clearTimeout(timer);loaded=true;if(!cache)serverOk=true;groups=list;if(!cache)netWarn('');render()},
     ()=>{clearTimeout(timer);loaded=true;netWarn('연결이 끊겼어요. 새로고침해 주세요.');render()});
   subAtt();
   unM&&unM();unM=store.onMembers(list=>{members=list;render()},()=>{});
+  unN=store.onNotes(o=>{notes=o;render()},()=>{});
 }
 store.onAuth(r=>{if(r===role&&unG)return;role=r;editing=false;draft=null;if(!r)$('#loginBody').innerHTML='';subAll();render()});
 $('#logoutD').onclick=()=>store.logout();
