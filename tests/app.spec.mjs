@@ -1244,3 +1244,90 @@ test('목장 배치: 목자·보기 계정에는 새가족 탭(목장 배치)이
   await page.goto('/#welcome');
   await expect(page.locator('#wTabP')).toHaveCount(0);
 });
+
+test('목장 배치: 목자 칸이 비어 있어도 목장 이름이 교인 이름이면 그 사람이 목자(미배정에 안 나와요)', async ({ page }) => {
+  const ms = { a: { name: '가하늘' }, s: { name: '소망길' }, b: { name: '나미배정' } };
+  const gs = { '2026_g01': { id: '2026_g01', year: 2026, name: '소망길', leader: '', order: 1, members: [{ name: '가하늘', mid: 'a' }] } };
+  await openPlace(page, { members: ms, groups: gs });
+  await expect(page.locator('#pBody .panel').first().locator('.pchip')).toHaveText(['나미배정']);
+  await expect(page.locator('#pBody .pgrp h3')).toContainText('목자 소망길');
+});
+
+/* ---------- 새가족 출석: 아직 출석 안 한 사람 목록(바로 출석), 스크롤 상자 ---------- */
+test('새가족 출석: 검색하지 않아도 "아직 출석 안 한 사람"이 가나다순으로 나오고 바로 출석, 출석하면 "오늘 출석 체크한 사람"으로. 두 목록은 화면 4/5 높이 상자 안에서 스크롤', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-27T10:00:00+09:00') });
+  await seed(page, { members: { a: { name: '다나중' }, b: { name: '가먼저' }, c: { name: '나쉼표', status: 'break' }, d: { name: '라퇴원', status: 'left' } } });
+  await login(page, NF_PW);
+  await page.goto('/#welcome');
+  await expect(page.locator('#wTodo .wname b')).toHaveText(['가먼저', '나쉼표', '다나중']);   // 퇴원은 빼요
+  await expect(page.locator('#wTodoN')).toHaveText('3명');
+  await page.click('#wTodo [data-chk="b"]');
+  await expect(page.locator('#toast')).toHaveText('가먼저 출석');
+  await expect(page.locator('#wTodo .wname b')).toHaveText(['나쉼표', '다나중']);
+  await expect(page.locator('#wChk .wname b')).toHaveText(['가먼저']);
+  for (const id of ['#wTodo', '#wChk']) {
+    const st = await page.locator(id).evaluate(el => { const c = getComputedStyle(el); return [c.overflowY, Math.round(parseFloat(c.maxHeight) / window.innerHeight * 100)]; });
+    expect(st).toEqual(['auto', 80]);
+  }
+  await page.fill('#ws', '다나');
+  await expect(page.locator('#wTodoBox')).toBeHidden();                                   // 검색 중에는 검색 결과만
+  await expect(page.locator('#wRes .wname b')).toHaveText(['다나중']);
+  await page.fill('#ws', '');
+  await expect(page.locator('#wTodoBox')).toBeVisible();
+});
+
+test('목장 배치: 여러 명을 골라 한 번에 옮기고("모두 고르기"도), 이름 검색으로 찾아요', async ({ page }) => {
+  await openPlace(page);
+  await page.click('#pAll');
+  await expect(page.locator('#pMove')).toContainText('2명');
+  await page.selectOption('#pTo', '2026_g01');
+  await page.click('#pGo');
+  await expect(page.locator('#toast')).toHaveText('2명 → 소망길');
+  let g = await demoGroups(page);
+  expect(g['2026_g01'].members.map(m => m.name)).toEqual(['가하늘', '나미배정', '다쉼표']);
+  await page.fill('#pq', '바은');
+  await expect(page.locator('#pBody .pchip')).toHaveText(['바은혜']);
+  await expect(page.locator('#pBody .pgrp')).toHaveCount(1);                              // 검색된 사람이 있는 목장만
+  await page.click('[data-pp="e"]');
+  await page.fill('#pq', '가하');
+  await page.click('[data-pp="a"]');
+  await expect(page.locator('#pMove')).toContainText('2명');                              // 검색을 바꿔도 고른 사람은 그대로
+  await page.selectOption('#pTo', '2026_g02');
+  await page.click('#pGo');
+  g = await demoGroups(page);
+  expect(g['2026_g02'].members.map(m => m.name)).toEqual(['바은혜', '가하늘']);           // 이미 그 목장인 사람은 그대로
+});
+
+test('목장 배치: 엑셀 표를 붙여 넣으면 그대로 편성(병합된 목장 칸·생년 붙은 이름·새 목장·명단에 없는 이름), "목자 명단"부터는 무시', async ({ page }) => {
+  const ms = { ...PM, n1: { name: '나동명', birthYear: 2001 }, n5: { name: '나동명', birthYear: 2005 } };
+  await openPlace(page, { members: ms });
+  await page.click('#pXlBtn');
+  const tsv = ['목장\tNO.\t이름\t성별', '"소망길\n[소그룹실1]"\t1\t나미배정\t여', '\t2\t나동명05\t남', '\t3\t사없음\t', '기쁨길\t1\t바은혜\t여', '\t2\t다쉼표\t남', '', '2026 목자 명단\t\t\t', '\t\t가하늘\t'].join('\n');
+  await page.fill('#pXlT', tsv);
+  await page.click('#pXlRead');
+  await expect(page.locator('#pXlPlan')).toContainText('소망길');
+  await expect(page.locator('#pXlPlan')).toContainText('사없음');
+  await expect(page.locator('#pXlPlan')).toContainText('새 목장');
+  await page.click('#pXlGo');
+  await page.click('#cfmY');
+  await expect(page.locator('#toast')).toHaveText('2개 목장을 편성했어요');
+  const g = await demoGroups(page);
+  expect(g['2026_g01'].members).toEqual([{ name: '나미배정', mid: 'b' }, { name: '나동명05', mid: 'n5' }, { name: '사없음' }]);
+  const joy = Object.values(g).find(x => x.name === '기쁨길');
+  expect(joy).toMatchObject({ year: 2026, members: [{ name: '바은혜', mid: 'e' }, { name: '다쉼표', mid: 'c' }] });
+  expect(g['2026_g02'].members).toEqual([]);                                               // 바은혜는 기쁨길로 옮겨졌어요
+});
+
+test('목장 배치: "수정" 옆 삭제 버튼은 "정말 삭제할까요?"에 "네"를 눌러야 지워요', async ({ page }) => {
+  await openPlace(page);
+  await expect(page.locator('[data-pe="2026_g02"]')).toHaveText('수정');
+  await page.click('[data-pd="2026_g02"]');
+  await expect(page.locator('#cfmQ')).toHaveText('정말 삭제할까요?');
+  await page.click('#cfmN');
+  expect(Object.keys(await demoGroups(page))).toContain('2026_g02');
+  await page.click('[data-pd="2026_g02"]');
+  await page.click('#cfmY');
+  await expect(page.locator('#toast')).toHaveText('은혜길 목장을 삭제했어요');
+  expect(Object.keys(await demoGroups(page))).not.toContain('2026_g02');
+  await expect(page.locator('#pBody .panel').first().locator('.pchip')).toContainText(['바은혜']);   // 목원은 미배정으로
+});
