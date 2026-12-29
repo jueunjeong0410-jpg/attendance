@@ -4,7 +4,7 @@ rules_version = '2';
 // 계정(권한) 3가지:
 //   viewer@youth.app     보기 (목사님·부장님)        : 출석·명단 보기만
 //   editor@youth.app     목자                        : 목장 명단·목장 출석 쓰기
-//   newfamily@youth.app  새가족팀                    : 교인 명단·새가족 출석 쓰기, 전화번호·주소 보기
+//   newfamily@youth.app  새가족팀                    : 교인 명단·새가족 출석·목장 배치 쓰기, 전화번호·주소 보기
 // 원칙:
 //   - 적어 둔 컬렉션 말고는 아무도 읽고 쓸 수 없어요(기본 거부).
 //   - 출석 기록(목장 출석·새가족 출석)은 한 달 전 것까지만 넣거나 고칠 수 있어요. 미래 날짜는 안 돼요.
@@ -41,11 +41,11 @@ service cloud.firestore {
     }
     match /groups/{id} {
       allow read: if signedIn();
-      allow create: if isEditor() && validGroup(request.resource.data) && yearOpen(request.resource.data.year);
-      allow update: if isEditor() && validGroup(request.resource.data)
+      allow create: if (isEditor() || isNF()) && validGroup(request.resource.data) && yearOpen(request.resource.data.year);
+      allow update: if (isEditor() || isNF()) && validGroup(request.resource.data)
                     && request.resource.data.year == resource.data.get('year', 2026)
                     && yearOpen(request.resource.data.year);
-      allow delete: if isEditor() && yearOpen(resource.data.get('year', 2026));
+      allow delete: if (isEditor() || isNF()) && yearOpen(resource.data.get('year', 2026));
     }
 
     // 목장 출석 (목자가 제출). 문서 이름은 '날짜_목장id'
@@ -68,12 +68,13 @@ service cloud.firestore {
 
     // 교인 명단 (이름·출생연도처럼 모두가 봐도 되는 것만). 새가족팀이 등록·수정
     function validMember(d) {
-      return d.keys().hasOnly(['name', 'birthYear', 'hint', 'status', 'registeredAt', 'firstVisit', 'isNew'])
+      return d.keys().hasOnly(['name', 'birthYear', 'hint', 'status', 'registeredAt', 'firstVisit', 'isNew', 'gender'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 30
         && (!('birthYear' in d) || d.birthYear is int)
         && str(d.get('hint', ''), 40) && d.get('status', 'active') in ['active', 'break', 'left']
         && str(d.get('registeredAt', ''), 30) && str(d.get('firstVisit', ''), 10)
-        && (!('isNew' in d) || d.isNew is bool);
+        && (!('isNew' in d) || d.isNew is bool)
+        && d.get('gender', '') in ['', '남', '여'];
     }
     match /members/{id} {
       allow read: if signedIn();

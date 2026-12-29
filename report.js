@@ -30,7 +30,11 @@ function uniqueNames(members) {
   return out;
 }
 // 목장 명단의 사람 → 교인 id (목자가 연결한 id가 먼저, 없으면 하나뿐인 이름으로)
-function rosterMid(m, uniq) { return m.mid || (uniq && uniq[m.name]) || ''; }
+// 목장 명단에 '나하늘(군)'처럼 괄호 메모를 붙여 적어도 같은 사람으로 봐요
+function cleanName(n) { return String(n == null ? '' : n).replace(/\s*\([^)]*\)\s*$/, '').trim(); }
+function rosterMid(m, uniq) { return m.mid || (uniq && (uniq[m.name] || uniq[cleanName(m.name)])) || ''; }
+// 성별: '메인' 시트의 '남'·'여'(앞뒤 보이지 않는 글자는 무시). 모르면 ''
+function normGender(v) { var s = String(v == null ? '' : v).replace(/[\s\u0000-\u001f\u200b]/g, ''); return s === '남' || s === '남자' ? '남' : s === '여' || s === '여자' ? '여' : ''; }
 
 // 대조: 한 주일의 목장 기록(attMap: 목장id → 기록)과 새가족팀 체크(checkedMap: 교인id → {name})
 // members(선택): 교인 명단. 주면 목장 명단에서 아직 연결 안 된 이름도 하나뿐인 이름이면 같은 사람으로 봐요
@@ -193,4 +197,4 @@ function quartersWithData(records, welcomes) {
   return Object.keys(qs).sort();
 }
 
-if (typeof module !== 'undefined') module.exports = { dupNameSet: dupNameSet, nameLabel: nameLabel, uniqueNames: uniqueNames, reconcile: reconcile, quarterStats: quarterStats, quarterOf: quarterOf, quarterRange: quarterRange, prevQuarter: prevQuarter, quartersWithData: quartersWithData, quarterLabel: quarterLabel, absentStreak: absentStreak };
+if (typeof module !== 'undefined') module.exports = { dupNameSet: dupNameSet, nameLabel: nameLabel, uniqueNames: uniqueNames, reconcile: reconcile, quarterStats: quarterStats, quarterOf: quarterOf, quarterRange: quarterRange, prevQuarter: prevQuarter, quartersWithData: quartersWithData, quarterLabel: quarterLabel, absentStreak: absentStreak, cleanName: cleanName, rosterMid: rosterMid, normGender: normGender };
