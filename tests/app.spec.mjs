@@ -1128,3 +1128,13 @@ test('목원 정보: 새가족팀 교인 카드에도 보이고, 보기 권한�
   const r = await page.evaluate(async () => { try { await window.__store.setNote('a', { memo: 'x' }); return 'ok'; } catch (e) { return e.code; } });
   expect(r).toBe('permission-denied');
 });
+
+test('교인 카드 사진: 앱에서 올린 사진이 없으면 "메인" 시트 사진(주소)을 보여 준다', async ({ page }) => {
+  await seed(page, { members: { a: { name: '가하늘' } }, contacts: { a: { phone: '010-1111-2222' } }, photos: { a: { data: '', url: 'https://lh3.googleusercontent.com/fake-photo', updatedAt: '' } } });
+  await page.route('https://lh3.googleusercontent.com/**', r => r.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }));
+  await login(page, NF_PW);
+  await page.click('#tabWelcome'); await page.click('#wTabM');
+  await page.click('#mList [data-mcard="a"]');
+  await expect(page.locator('#mCard .photo img')).toHaveAttribute('src', 'https://lh3.googleusercontent.com/fake-photo');
+  await expect(page.locator('#mCard')).not.toContainText('본인 동의');
+});
