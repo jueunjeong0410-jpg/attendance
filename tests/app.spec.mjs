@@ -2,6 +2,7 @@
 // - 모든 테스트는 '체험 모드'(브라우저 안에만 저장)로 돌고, 이름은 전부 가짜입니다.
 // - 1234 / 0000은 체험 모드 전용 비밀번호이며 실제 서비스 비밀번호가 아닙니다.
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 const EDIT_PW = '1234';
 const VIEW_PW = '0000';
@@ -1039,4 +1040,45 @@ test('새가족 검색 목록에도 상태가 "장기결석자"·"퇴원"으로 
   await page.click('#wTabC');
   await page.fill('#ws', '다쉼');
   await expect(page.locator('#wRes')).toContainText('장기결석자');
+});
+
+/* ---------- 월별 생일자 (새가족팀): 목장별, 케이크 필요한 목장 수, 이미지 저장 ---------- */
+test('생일: 달마다 목장별 생일자(재적만)와 케이크 필요한 목장 수, ◀▶로 달 바꾸기, 이미지로 저장', async ({ page }) => {
+  const M = { a: { name: '가하늘', birthYear: 1996 }, b: { name: '나목원', birthYear: 1999 }, c: { name: '다쉼표', birthYear: 2000, status: 'break' },
+    d: { name: '라목자', birthYear: 1995 }, e: { name: '마미배정', birthYear: 2002 }, f: { name: '바이월', birthYear: 2001 }, g: { name: '사생일없음' } };
+  const C = { a: { birth: '1996-01-15' }, b: { birth: '1999-01-03' }, c: { birth: '2000-01-09' }, d: { birth: '1995-01-20' }, e: { birth: '2002-01-28' }, f: { birth: '2001-02-02' } };
+  const G = { g01: { id: 'g01', name: '가목장', leader: '', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나목원', mid: 'b' }] },
+    g02: { id: 'g02', name: '라목장', leader: '라목자', order: 2, members: [] } };
+  await page.clock.install({ time: new Date('2026-01-10T10:00:00+09:00') });
+  await seed(page, { members: M, contacts: C, groups: G });
+  await login(page, NF_PW);
+  await page.click('#tabWelcome');
+  await page.click('#wTabB');
+  await expect(page.locator('#bTitle')).toHaveText('1월 생일자');
+  await expect(page.locator('#bTotal')).toHaveText('4명');                  // 다쉼표(장기결석자)는 빼요
+  await expect(page.locator('#bCakes')).toHaveText('2곳');                  // 가목장·라목장 (미배정은 목장이 아니라 안 셈)
+  const grp = page.locator('.bgrp');
+  await expect(grp.locator('h3')).toHaveText(['가목장 2명', '라목장 1명', '목장 미배정 1명']);
+  await expect(grp.nth(0).locator('.chip')).toHaveText(['1/3 나목원', '1/15 가하늘']);   // 날짜순
+  await expect(grp.nth(1).locator('.chip')).toHaveText(['1/20 라목자']);              // 목자 생일은 자기 목장 케이크
+  await expect(page.locator('#bBody')).toContainText('생일 정보가 없는 재적 1명');
+  await page.click('#bNext');
+  await expect(page.locator('#bTitle')).toHaveText('2월 생일자');
+  await expect(page.locator('#bTotal')).toHaveText('1명');
+  await expect(page.locator('#bCakes')).toHaveText('0곳');
+  await page.click('#bPrev');
+  const dl = page.waitForEvent('download');
+  await page.click('#bSave');
+  const file = await dl;
+  expect(file.suggestedFilename()).toBe('birthday-2026-01.png');
+  const buf = readFileSync(await file.path());
+  expect(buf.slice(1, 4).toString()).toBe('PNG');
+});
+
+test('생일 칸은 새가족팀만 (생년월일은 새가족팀만 읽을 수 있어요)', async ({ page }) => {
+  await seed(page, { members: { a: { name: '가하늘' } }, contacts: { a: { birth: '1996-01-15' } } });
+  await login(page, EDIT_PW);
+  const r = await page.evaluate(async () => { try { await window.__store.getContacts(); return 'ok'; } catch (e) { return e.code; } });
+  expect(r).toBe('permission-denied');
+  await expect(page.locator('#wTabB')).toHaveCount(0);
 });
