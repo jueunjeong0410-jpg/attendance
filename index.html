@@ -77,6 +77,7 @@ h2{font-size:18px;margin:26px 0 10px;font-weight:900}
 .bstat>div{background:var(--panel);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
 .bstat span{color:var(--mute);font-size:14px}.bstat b{font-size:26px}
 .bgrp{margin:0 0 12px}.bgrp h3{margin:0 0 6px}
+.nrow .wr{flex-wrap:wrap}.nmemo{display:block;margin-top:2px}.nedit{margin:6px 0 0}
 .photo{display:flex;align-items:center;gap:12px;margin:10px 0}
 .photo img{width:96px;height:96px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
 .photo .ph0{width:96px;height:96px;border-radius:12px;background:var(--bg);border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px}
@@ -240,6 +241,9 @@ if(!DEMO){
     onMembers:(cb,err)=>F.onSnapshot(F.collection(fs,'members'),s=>cb(s.docs.map(d=>({...d.data(),id:d.id}))),err),
     getContact:async id=>{const d=await F.getDoc(F.doc(fs,'contacts',id));return d.exists()?d.data():null},
     getContacts:async()=>{const s=await F.getDocs(F.collection(fs,'contacts'));const o={};s.forEach(d=>{o[d.id]=d.data()});return o},
+    // 목원 정보(군입대·제대·결혼 날짜, 메모): 목자·새가족팀이 적고, 로그인한 모두가 봐요
+    onNotes:(cb,err)=>F.onSnapshot(F.collection(fs,'notes'),s=>{const o={};s.forEach(d=>{o[d.id]=d.data()});cb(o)},err),
+    setNote:(id,n)=>F.setDoc(F.doc(fs,'notes',id),n),
     getNotify:async()=>{const d=await F.getDoc(F.doc(fs,'config','notify'));return d.exists()?d.data():null},
     addMember:async(id,m,c)=>{const b=F.writeBatch(fs);b.set(F.doc(fs,'members',id),m);b.set(F.doc(fs,'contacts',id),c);await b.commit()},
     setMember:(id,m)=>F.setDoc(F.doc(fs,'members',id),m),
@@ -255,7 +259,7 @@ if(!DEMO){
   };
 }else{
   const load=()=>{try{return JSON.parse(localStorage.getItem('demo'))||null}catch(e){return null}};
-  let D=load()||{},role='';D={groups:{},att:{},members:{},contacts:{},welcome:{},photos:{},...D};const subs=new Set();
+  let D=load()||{},role='';D={groups:{},att:{},members:{},contacts:{},welcome:{},photos:{},notes:{},...D};const subs=new Set();
   const emit=()=>{ls.set('demo',JSON.stringify(D));subs.forEach(f=>f())};
   const sub=f=>{subs.add(f);setTimeout(f,0);return()=>subs.delete(f)};
   let authCb=()=>{};
@@ -271,6 +275,8 @@ if(!DEMO){
     onMembers:cb=>sub(()=>cb(Object.entries(D.members).map(([id,m])=>({...m,id})))),
     getContact:async id=>{if(role!=='nf')throw{code:'permission-denied'};return D.contacts[id]||null},
     getContacts:async()=>{if(role!=='nf')throw{code:'permission-denied'};return JSON.parse(JSON.stringify(D.contacts))},
+    onNotes:cb=>sub(()=>cb(JSON.parse(JSON.stringify(D.notes)))),
+    setNote:async(id,n)=>{if(role!=='edit'&&role!=='nf')throw{code:'permission-denied'};if(!D.members[id])throw{code:'permission-denied'};D.notes[id]=n;emit()},
     getNotify:async()=>{if(role!=='nf')throw{code:'permission-denied'};return (D.config||{}).notify||null},
     addMember:async(id,m,c)=>{if(D.members[id])throw{code:'already-exists'};D.members[id]=m;D.contacts[id]=c;emit()},
     setMember:async(id,m)=>{D.members[id]=m;emit()},
@@ -292,11 +298,11 @@ if(!DEMO){
 let pingT=null;
 const pingSheet=()=>{if(!SHEET_SYNC_URL)return;clearTimeout(pingT);
   pingT=setTimeout(()=>{try{fetch(SHEET_SYNC_URL,{method:'POST',mode:'no-cors',keepalive:true}).catch(()=>{})}catch(e){}},3000)};
-['setGroup','delGroup','setAtt','addMember','setMember','setContact','setStatuses','checkIn','checkOut'].forEach(k=>{const f=store[k];store[k]=async(...a)=>{const r=await f(...a);pingSheet();return r}});
+['setGroup','delGroup','setAtt','addMember','setMember','setContact','setStatuses','setNote','checkIn','checkOut'].forEach(k=>{const f=store[k];store[k]=async(...a)=>{const r=await f(...a);pingSheet();return r}});
 
 /* ---------- 상태 ---------- */
-let groups=[],att={},loaded=false,serverOk=false,role='',unG=null,members=[],unM=null,welcome=null,unW=null;
-let view='dashboard',open=new Set(),gid=ls.get('gid')||'',draft=null,editing=false,unAtt=null;
+let groups=[],att={},loaded=false,serverOk=false,role='',unG=null,members=[],unM=null,welcome=null,unW=null,notes={},unN=null;
+let view='dashboard',open=new Set(),gid=ls.get('gid')||'',draft=null,editing=false,unAtt=null,cSub='check',nOpen='';
 const pad=n=>String(n).padStart(2,'0');
 /* ---------- 연도: 해마다 목장·목원이 바뀌어요. 목장은 연도별로 따로 두고, 지난 연도 기록은 고칠 수 없어요 ---------- */
 const kNow=()=>new Date(Date.now()+9*3600e3);   // 한국 시간
@@ -396,6 +402,33 @@ function renderLogin(box){
   // 주의: 엔터일 때만 제출. (예전 코드는 엔터가 아닌 키를 모두 막아서 글자가 안 쳐졌음)
   $('#pw').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)go()});
 }
+/* 출석체크(목자) 위쪽 메뉴: [출석 체크] [목원 정보] */
+const checkSeg=()=>`<div class="seg" role="tablist" aria-label="출석체크 메뉴"><button role="tab" id="cTabC" data-csub="check" aria-selected="${cSub==='check'}">출석 체크</button><button role="tab" id="cTabI" data-csub="info" aria-selected="${cSub==='info'}">목원 정보</button></div>`;
+function bindCheckSeg(){document.querySelectorAll('[data-csub]').forEach(b=>b.onclick=()=>{if(cSub===b.dataset.csub)return;cSub=b.dataset.csub;nOpen='';renderCheck()})}
+/* 목원 정보: 군입대·제대·결혼 날짜와 메모. 교인 명단과 연결된 사람만 적을 수 있어요 */
+const midOfRoster=m=>m.mid||uniqueNames(members)[m.name]||'';
+const ymdDot=d=>String(d||'').replace(/-/g,'.');
+function serving(n,t=today()){return !!(n&&n.enlist&&n.enlist<=t&&!(n.discharge&&n.discharge<=t))}
+function noteBadges(n){if(!n)return '';const b=[];
+  if(serving(n))b.push(`<span class="badge st-break">군 복무 중${n.discharge?' · '+ymdDot(n.discharge)+' 제대':''}</span>`);
+  else if(n.discharge&&n.discharge<=today())b.push(`<span class="badge st-left">${ymdDot(n.discharge)} 제대</span>`);
+  else if(n.enlist)b.push(`<span class="badge st-left">${ymdDot(n.enlist)} 입대 예정</span>`);
+  if(n.married)b.push(`<span class="badge st-left">${ymdDot(n.married)} 결혼</span>`);return b.join('')}
+function noteRow(m){const id=midOfRoster(m),n=id?notes[id]:null,opened=id&&nOpen===id;
+  return `<div class="nrow"><div class="wr"><button class="wname" data-nopen="${esc(id)}" ${id?'':'disabled'} aria-expanded="${!!opened}"><b>${esc(m.name)}</b> ${noteBadges(n)}
+    ${n&&n.memo?`<span class="note nmemo">${esc(n.memo.split('\n')[0].slice(0,40))}</span>`:''}${id?'':'<span class="note"> · 교인 명단과 연결되지 않아 적을 수 없어요(‘명단 수정’에서 연결)</span>'}</button></div>
+    ${opened?`<div class="panel nedit"><div class="grid2"><div class="field"><label for="nEn">군입대</label><input type="date" id="nEn" value="${esc(n?.enlist||'')}"></div>
+      <div class="field"><label for="nDi">제대</label><input type="date" id="nDi" value="${esc(n?.discharge||'')}"></div></div>
+      <div class="field" style="max-width:50%"><label for="nMa">결혼</label><input type="date" id="nMa" value="${esc(n?.married||'')}"></div>
+      <div class="field"><label for="nMemo">메모 (장기결석 사유 등)</label><textarea id="nMemo" rows="3" placeholder="${esc(m.name)} 장기결석 사유: ">${esc(n?.memo||'')}</textarea></div>
+      <div class="actions"><button class="btn sm" id="nSave">저장</button><button class="btn ghost sm" id="nCancel">닫기</button><span class="note" id="nMsg"></span></div></div>`:''}</div>`}
+function bindNotes(box,ms){box.querySelectorAll('[data-nopen]').forEach(b=>b.onclick=()=>{const id=b.dataset.nopen;if(!id)return;nOpen=nOpen===id?'':id;renderCheck()});
+  const sv=box.querySelector('#nSave');if(!sv)return;
+  box.querySelector('#nCancel').onclick=()=>{nOpen='';renderCheck()};
+  sv.onclick=async()=>{const en=$('#nEn').value,di=$('#nDi').value,ma=$('#nMa').value,memo=$('#nMemo').value.trim().slice(0,1000),msg=$('#nMsg');
+    if(en&&di&&di<en){msg.textContent='제대일이 입대일보다 앞이에요';return}
+    sv.disabled=true;try{await store.setNote(nOpen,{enlist:en,discharge:di,married:ma,memo,updatedAt:new Date().toISOString()});toast('저장했어요');nOpen='';renderCheck()}
+    catch(e){msg.textContent=errMsg(e);sv.disabled=false}}}
 function renderCheck(){
   const box=$('#checkBody');
   if(role!=='edit'){box.innerHTML=`<div class="panel"><h2 style="margin-top:0">${role==='nf'?'새가족팀으로 들어오셨어요':'보기 전용으로 들어오셨어요'}</h2>
@@ -443,6 +476,11 @@ function renderCheck(){
     $('#eCancel').onclick=()=>{editing=false;renderCheck()};
     const del=$('#eDel');del.onclick=async()=>{if(del.dataset.sure!=='1'){del.dataset.sure='1';del.textContent='정말 삭제할까요?';del.className='btn danger';return}
       try{await store.delGroup(g.id);editing=false;gid='';toast('삭제했어요')}catch(e){toast(errMsg(e))}};
+  }else if(cSub==='info'){
+    box.innerHTML=checkSeg()+picker+`<div class="ghead"><h2>${esc(g.name)} 목원 정보 <span class="note">목자 ${esc(g.leader||'-')}</span></h2></div>
+      <p class="note">군입대·제대·결혼 날짜와 메모(장기결석 사유 등)를 적어 두면 새가족팀과 구글 시트에도 보여요. 이름을 눌러 적어 주세요.</p>
+      <div class="wlist" id="nList">${ms.map(m=>noteRow(m)).join('')||'<div class="empty">명단이 비어 있어요.</div>'}</div>`+foot;
+    bindCheckSeg();bindNotes(box,ms);
   }else{
     // 상태: 'O' = 목장모임까지 참석, 'W' = 예배만(△), '' = 결석(X)
     if(!draft||draft.gid!==g.id){const st=new Map();(a?.present||[]).forEach(n=>st.set(n,'O'));(a?.worship||[]).forEach(n=>st.set(n,'W'));
@@ -451,7 +489,7 @@ function renderCheck(){
     const cntText=()=>{let o=0,w=0;ms.forEach(m=>{const v=S(m.name);if(v==='O')o++;else if(v==='W')w++});return `<b>${o+w}</b> / ${ms.length}명 출석 <span class="note">(O ${o} · △ ${w})</span>`};
     const paint=(b,n)=>{const v=S(n);b.setAttribute('aria-pressed',v==='O'?'true':v==='W'?'mixed':'false');b.querySelector('.dot').textContent=v==='W'?'△':'✓';$('#cnt').innerHTML=cntText()};
     const ro=!recOpen(date);   // 한 달이 지난 날짜: 보기만
-    box.innerHTML=picker+`<div class="ghead"><h2>${esc(g.name)} <span class="note">목자 ${esc(g.leader||'-')}</span></h2><button class="btn ghost sm" id="edit">명단 수정</button></div>
+    box.innerHTML=checkSeg()+picker+`<div class="ghead"><h2>${esc(g.name)} <span class="note">목자 ${esc(g.leader||'-')}</span></h2><button class="btn ghost sm" id="edit">명단 수정</button></div>
     ${ro?`<p class="lockmsg">한 달이 지난 기록이라 고칠 수 없어요. ${oldestEditable().replace(/-/g,'.')} 이후 기록만 고칠 수 있어요.</p>`:''}
     <p class="note">${a?'이미 제출된 기록이 있어요. 고쳐서 다시 제출하면 덮어써요.':ms.length?'이름을 누르면 O(목장모임까지 참석), <b>꾹 누르면 △(예배만)</b>예요.':'명단이 비어 있어요. ‘명단 수정’을 눌러 이름을 넣어 주세요.'}</p>
     ${ms.length&&!ro?`<div class="actions"><button class="btn ghost sm" id="all">전체 출석</button><button class="btn ghost sm" id="none">전체 해제</button></div>`:''}
@@ -459,6 +497,7 @@ function renderCheck(){
     <div class="field"><label for="guests">방문자 (처음 온 사람, 쉼표로 구분)</label><input type="text" id="guests" value="${esc(draft.guests)}" placeholder="예: 홍길동, 김철수"></div>
     <div class="field"><label for="memo">메모 (선택) · 대시보드 맨 아래에 목장별로 모여요</label><textarea id="memo" rows="3" placeholder="기도제목, 결석 사유 등">${esc(draft.note)}</textarea></div>
     ${ro?'':`<div class="sticky"><span id="cnt">${cntText()}</span><button class="btn" id="submit">${a?'다시 제출':'제출하기'}</button></div>`}`+foot;
+    bindCheckSeg();
     $('#edit').onclick=()=>{editing=true;linkSel={};renderCheck()};
     // 짧게 누르기: 결석↔O (△이면 결석으로), 꾹 누르기(0.5초): △
     box.querySelectorAll('.m').forEach(b=>{const n=b.dataset.n;let t=null,longDone=false;
@@ -660,6 +699,7 @@ async function drawCard(el,id,close){if(!el)return;if(!id){el.innerHTML='';retur
     <dt>생일</dt><dd>${esc(c.birth||'')||'<span class="note">없음</span>'}</dd>
     ${m.firstVisit?`<dt>처음 온 날</dt><dd>${esc(m.firstVisit)}</dd>`:''}${m.registeredAt?`<dt>등록일</dt><dd>${esc(m.registeredAt)}</dd>`:''}
     ${c.memo?`<dt>메모</dt><dd>${esc(c.memo)}</dd>`:''}
+    ${(()=>{const n=notes[id];if(!n)return '';return `${n.enlist?`<dt>군입대</dt><dd>${esc(n.enlist)}</dd>`:''}${n.discharge?`<dt>제대</dt><dd>${esc(n.discharge)}</dd>`:''}${n.married?`<dt>결혼</dt><dd>${esc(n.married)}</dd>`:''}${n.memo?`<dt>목자 메모</dt><dd style="white-space:pre-line">${esc(n.memo)}</dd>`:''}`})()}
     <dt>연도별 소속</dt><dd data-hist>${hist.length?hist.map(([y,g])=>`${y} ${esc(g)}`).join('<br>'):'<span class="note">목장 기록 없음</span>'}</dd></dl>
     <details><summary>연락처·상태 고치기</summary>
       <div class="field"><label for="cPhone">전화번호 (필수)</label><input id="cPhone" inputmode="tel" value="${esc(c.phone||'')}"></div>
@@ -787,13 +827,14 @@ function subAtt(){subWelcome();unAtt&&unAtt();unAtt=null;att={};if(!role)return;
 let timer=null;
 function subAll(){
   unG&&unG();unG=null;groups=[];loaded=false;serverOk=false;clearTimeout(timer);
-  unM&&unM();unM=null;members=[];
+  unM&&unM();unM=null;members=[];unN&&unN();unN=null;notes={};
   if(!role){subAtt();return}
   timer=setTimeout(()=>{if(!loaded)netWarn('데이터를 불러오지 못하고 있어요. 인터넷 연결을 확인해 주세요.')},10000);
   unG=store.onGroups((list,cache)=>{clearTimeout(timer);loaded=true;if(!cache)serverOk=true;groups=list;if(!cache)netWarn('');render()},
     ()=>{clearTimeout(timer);loaded=true;netWarn('연결이 끊겼어요. 새로고침해 주세요.');render()});
   subAtt();
   unM&&unM();unM=store.onMembers(list=>{members=list;render()},()=>{});
+  unN=store.onNotes(o=>{notes=o;render()},()=>{});
 }
 store.onAuth(r=>{if(r===role&&unG)return;role=r;editing=false;draft=null;if(!r)$('#loginBody').innerHTML='';subAll();render()});
 $('#logoutD').onclick=()=>store.logout();
