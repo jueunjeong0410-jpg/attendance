@@ -948,12 +948,19 @@ function syncMain_(p, token, members) {
       }
       if (!(plan.creates.some(function (x) { return x.id === id; }) || byIdExists_(members, id))) return;
       if (cur.data && !cur.main) return;                                   // 앱에서 올린 사진이 먼저
-      if (cur.big) { photoWrites.push({ update: { name: docBase + 'photos/' + id, fields: toFields_({ data: '', url: url.slice(0, 2000), main: true, big: true, updatedAt: new Date().toISOString() }) } }); return; }   // 너무 큰 사진은 새 주소만
-      if (cur.data && cur.main && !(force && String(cur.updatedAt || '') < force)) return;   // 이미 받아 둠
-      if (Date.now() - started > 90000) { left++; return; }               // 오래 걸리면 나머지는 다음 업데이트에
+      if (cur.big && !(force && String(cur.updatedAt || '') < force)) { photoWrites.push({ update: { name: docBase + 'photos/' + id, fields: toFields_({ data: '', url: url.slice(0, 2000), main: true, big: true, updatedAt: new Date().toISOString() }) } }); return; }   // 너무 큰 사진은 새 주소만
+      if ((cur.data || cur.parts) && cur.main && !(force && String(cur.updatedAt || '') < force)) return;   // 이미 받아 둠
+      if (Date.now() - started > (force ? 200000 : 90000)) { left++; return; }   // 오래 걸리면 나머지는 다음 업데이트에
       var got = fetchPhotoData_(url);
       if (!got) return;
-      var f = got.big ? { data: '', url: url.slice(0, 2000), main: true, big: true, updatedAt: new Date().toISOString() } : { data: got.data, url: '', main: true, updatedAt: new Date().toISOString() };
+      var now = new Date().toISOString(), f;
+      if (got.big) f = { data: '', url: url.slice(0, 2000), main: true, big: true, updatedAt: now };
+      else if (got.data.length <= PHOTO_PART) f = { data: got.data, url: '', main: true, updatedAt: now };
+      else {                                                             // 큰 사진: 조각으로 나눠 저장, 앱이 합쳐서 보여 줘요
+        var n = Math.ceil(got.data.length / PHOTO_PART);
+        for (var k = 0; k < n; k++) photoWrites.push({ update: { name: docBase + 'photos/' + id + '__p' + (k + 1), fields: toFields_({ data: got.data.slice(k * PHOTO_PART, (k + 1) * PHOTO_PART), updatedAt: now }) } });
+        f = { data: '', url: '', parts: n, main: true, updatedAt: now };
+      }
       photoWrites.push({ update: { name: docBase + 'photos/' + id, fields: toFields_(f) } });
       flushPhotos_(p, token, photoWrites, false);                          // 받은 만큼 바로바로 저장
     });
@@ -977,7 +984,8 @@ function syncMain_(p, token, members) {
 }
 // 메인 사진 칸의 그림 → { data: 'data:image/...;base64,...' } (너무 크면 { big: true }, 못 받으면 null)
 //   시트가 주는 그림 주소는 크기 줄이기가 안 되고(403) 금방 만료돼요. 원래 크기 그대로 받아요
-var PHOTO_MAX_B64 = 900000;   // 앱 문서 하나 1MB 제한 안쪽
+var PHOTO_PART = 900000;      // 앱 문서 하나 1MB 제한 안쪽 → 이보다 크면 여러 조각(id__p1, id__p2 …)으로
+var PHOTO_MAX_B64 = 6300000;  // 조각 7개까지(원래 사진 약 4.7MB). 더 크면 주소만
 function fetchPhotoData_(url) {
   var tries = [true, false];   // 구글 로그인으로 먼저, 안 되면 그냥
   for (var i = 0; i < tries.length; i++) {
@@ -999,7 +1007,7 @@ function fetchPhotoData_(url) {
 function flushPhotos_(p, token, list, all) {
   var size = 0;
   list.forEach(function (w) { size += JSON.stringify(w).length; });
-  if (!list.length || (!all && size < 3000000)) return;
+  if (!list.length || (!all && size < 2500000)) return;
   var res = UrlFetchApp.fetch(docsUrl_(p).replace(/\/documents$/, '/documents:commit'), {
     method: 'post', contentType: 'application/json', headers: token.headers, muteHttpExceptions: true, payload: JSON.stringify({ writes: list }) });
   if (res.getResponseCode() !== 200) console.error('사진 저장 실패 (코드 ' + res.getResponseCode() + ')');
@@ -1134,7 +1142,10 @@ function cleanupNotInMain() {
     names + '\n\n연락처·주소·사진·목원 정보까지 지워지고 되돌릴 수 없어요. 지난 출석 기록의 이름은 남아요.', ui.ButtonSet.YES_NO);
   if (ok !== ui.Button.YES) return '취소';
   var base = 'projects/' + p.FIREBASE_PROJECT_ID + '/databases/(default)/documents/', writes = [];
-  plan.deletes.forEach(function (m) { ['members', 'contacts', 'photos', 'notes'].forEach(function (col) { writes.push({ delete: base + col + '/' + m.id }); }); });
+  plan.deletes.forEach(function (m) {
+    ['members', 'contacts', 'photos', 'notes'].forEach(function (col) { writes.push({ delete: base + col + '/' + m.id }); });
+    for (var k = 1; k <= 7; k++) writes.push({ delete: base + 'photos/' + m.id + '__p' + k });   // 큰 사진 조각
+  });
   plan.groupFix.forEach(function (g) {
     writes.push({ update: { name: base + 'groups/' + g.id, fields: toFields_({ members: g.members }) }, updateMask: { fieldPaths: ['members'] }, currentDocument: { exists: true } });
   });
