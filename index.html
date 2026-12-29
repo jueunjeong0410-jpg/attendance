@@ -73,6 +73,10 @@ h2{font-size:18px;margin:26px 0 10px;font-weight:900}
 .msel{width:22px;height:22px;margin:0 0 0 6px;flex:none}
 .badge.st-break{background:light-dark(#fff4dd,#3a2e12);color:light-dark(#7a4f00,#f3c66b)}
 .badge.st-left{background:var(--panel);color:var(--mute)}
+.bstat{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
+.bstat>div{background:var(--panel);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.bstat span{color:var(--mute);font-size:14px}.bstat b{font-size:26px}
+.bgrp{margin:0 0 12px}.bgrp h3{margin:0 0 6px}
 .photo{display:flex;align-items:center;gap:12px;margin:10px 0}
 .photo img{width:96px;height:96px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
 .photo .ph0{width:96px;height:96px;border-radius:12px;background:var(--bg);border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px}
@@ -235,6 +239,7 @@ if(!DEMO){
     // 교인 명단(모두 읽기) · 연락처(새가족팀만) · 새가족팀 출석(주일마다 문서 하나)
     onMembers:(cb,err)=>F.onSnapshot(F.collection(fs,'members'),s=>cb(s.docs.map(d=>({...d.data(),id:d.id}))),err),
     getContact:async id=>{const d=await F.getDoc(F.doc(fs,'contacts',id));return d.exists()?d.data():null},
+    getContacts:async()=>{const s=await F.getDocs(F.collection(fs,'contacts'));const o={};s.forEach(d=>{o[d.id]=d.data()});return o},
     getNotify:async()=>{const d=await F.getDoc(F.doc(fs,'config','notify'));return d.exists()?d.data():null},
     addMember:async(id,m,c)=>{const b=F.writeBatch(fs);b.set(F.doc(fs,'members',id),m);b.set(F.doc(fs,'contacts',id),c);await b.commit()},
     setMember:(id,m)=>F.setDoc(F.doc(fs,'members',id),m),
@@ -265,6 +270,7 @@ if(!DEMO){
     setAtt:async(id,d)=>{D.att[id]=d;emit()},
     onMembers:cb=>sub(()=>cb(Object.entries(D.members).map(([id,m])=>({...m,id})))),
     getContact:async id=>{if(role!=='nf')throw{code:'permission-denied'};return D.contacts[id]||null},
+    getContacts:async()=>{if(role!=='nf')throw{code:'permission-denied'};return JSON.parse(JSON.stringify(D.contacts))},
     getNotify:async()=>{if(role!=='nf')throw{code:'permission-denied'};return (D.config||{}).notify||null},
     addMember:async(id,m,c)=>{if(D.members[id])throw{code:'already-exists'};D.members[id]=m;D.contacts[id]=c;emit()},
     setMember:async(id,m)=>{D.members[id]=m;emit()},
@@ -521,6 +527,42 @@ let wq='',wOpen='',wReg=false,wSub='check';const cCache={},pCache={};
 /* 교적: 상태 이름(출결버스와 같게), 필터, 여러 명 선택 */
 const ST={active:'재적',break:'장기결석자',left:'퇴원'},stOf=m=>m.status||'active';
 let mF='active',mq='',mOpen='',mSel=null;
+/* 월별 생일자: 생일(연락처의 생년월일)은 새가족팀만 읽을 수 있어요. 처음 열 때 한 번 불러와요 */
+let bMonth=Number(today().slice(5,7)),allC=null,allCAt=0;
+async function loadContacts(){if(allC&&Date.now()-allCAt<60000)return allC;allC=await store.getContacts();allCAt=Date.now();return allC}
+// 그 달 생일자(재적만)를 목장별로: [{g:'가목장', list:[{day, m}]}], 미배정은 맨 뒤
+function bdayGroups(month,contacts){const asg=yearAssign(),out={};
+  members.filter(m=>stOf(m)==='active').forEach(m=>{const b=String((contacts[m.id]||{}).birth||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(b)||Number(b.slice(5,7))!==month)return;
+    const g=(asg[m.id]||'').replace(/\(목자\)$/,'')||'';(out[g]=out[g]||[]).push({day:Number(b.slice(8,10)),m})});
+  const order=sorted().map(g=>g.name);
+  return Object.keys(out).sort((a,b)=>(a===''?1:0)-(b===''?1:0)||(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99)||a.localeCompare(b,'ko'))
+    .map(g=>({g,list:out[g].sort((x,y)=>x.day-y.day||x.m.name.localeCompare(y.m.name,'ko'))}))}
+const gLabel=n=>/목장$/.test(n)?n:n+' 목장';   // '정주은' → '정주은 목장', '가목장'은 그대로
+async function drawBday(){const el=$('#bBody');if(!el)return;$('#bTitle').textContent=`${bMonth}월 생일자`;
+  let c;try{c=await loadContacts()}catch(e){el.innerHTML=`<p>${esc(errMsg(e))}</p>`;return}
+  if(!el.isConnected)return;
+  const gs=bdayGroups(bMonth,c),cakes=gs.filter(x=>x.g).length,total=gs.reduce((n,x)=>n+x.list.length,0);
+  const noBirth=members.filter(m=>stOf(m)==='active'&&!/^\d{4}-\d{2}-\d{2}$/.test(String((c[m.id]||{}).birth||''))).length;
+  el.innerHTML=`<div class="bstat"><div><span>생일자</span><b id="bTotal">${total}명</b></div><div><span>케이크 필요한 목장</span><b id="bCakes">${cakes}곳</b></div></div>
+    ${gs.map(x=>`<div class="bgrp"><h3>${x.g?esc(gLabel(x.g)):'목장 미배정'} <span class="note">${x.list.length}명</span></h3>
+      <div class="chips">${x.list.map(o=>`<span class="chip">${bMonth}/${o.day} ${esc(L(o.m))}</span>`).join('')}</div></div>`).join('')||'<div class="empty">이 달 생일자가 없어요.</div>'}
+    <p class="note">재적 교인만 세요. 생일 정보가 없는 재적 ${noBirth}명은 빠져 있어요(교인 카드에서 넣을 수 있어요).</p>`}
+// 이미지로 저장: 그 달 생일자 목록을 PNG 한 장으로 그려서 내려받아요
+async function saveBdayImage(){let c;try{c=await loadContacts()}catch(e){toast(errMsg(e));return}
+  const gs=bdayGroups(bMonth,c),W=720,pad=40,lh=50,cv=document.createElement('canvas'),Y=curYear();
+  const lines=[];gs.forEach(x=>{lines.push({h:`${x.g?gLabel(x.g):'목장 미배정'} (${x.list.length}명)`});
+    let row='';x.list.forEach(o=>{const t=`${bMonth}/${o.day} ${L(o.m)}`;if((row+'   '+t).length>28){lines.push({t:row});row=t}else row=row?row+'   '+t:t});if(row)lines.push({t:row})});
+  const cakes=gs.filter(x=>x.g).length,total=gs.reduce((n,x)=>n+x.list.length,0);
+  cv.width=W;cv.height=pad*2+110+Math.max(1,lines.length)*lh;const g=cv.getContext('2d');
+  g.fillStyle='#ffffff';g.fillRect(0,0,cv.width,cv.height);g.fillStyle='#1f5c3f';g.fillRect(0,0,W,90);
+  g.fillStyle='#ffffff';g.font='bold 40px "Pretendard","Apple SD Gothic Neo",sans-serif';g.fillText(`${bMonth}월 생일자`,pad,60);
+  g.font='20px "Pretendard","Apple SD Gothic Neo",sans-serif';g.textAlign='right';g.fillText(`강서성결교회 청년부 · ${total}명 · 케이크 ${cakes}곳`,W-pad,58);g.textAlign='left';
+  let y=90+pad+10;g.fillStyle='#222';
+  if(!lines.length){g.font='22px sans-serif';g.fillText('이 달 생일자가 없어요.',pad,y+8)}
+  lines.forEach(l=>{if(l.h){g.font='bold 28px "Pretendard","Apple SD Gothic Neo",sans-serif';g.fillStyle='#1f5c3f';g.fillText(l.h,pad,y+8)}else{g.font='26px "Pretendard","Apple SD Gothic Neo",sans-serif';g.fillStyle='#222';g.fillText(l.t,pad+16,y+8)}y+=lh});
+  const name=`birthday-${Y}-${String(bMonth).padStart(2,'0')}.png`;   // 영문 파일 이름: 일부 브라우저가 한글 이름을 지워요
+  cv.toBlob(b=>{if(!b){toast('이미지를 만들지 못했어요');return}const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(u),4000);toast('생일자 이미지를 저장했어요')},'image/png')}
 // 올해 목장 배정: 교인 id → 목장 이름 (명단 연결 → 하나뿐인 이름, 목자는 '(목자)')
 function yearAssign(y=curYear()){const uniq=uniqueNames(members),map={};
   groups.filter(g=>gYear(g)===y&&!strayDefault(g)).sort((a,b)=>(a.order??99)-(b.order??99)).forEach(g=>{
@@ -541,6 +583,7 @@ function renderWelcome(){
   box.innerHTML=`<div class="seg" role="tablist" aria-label="새가족 페이지">
       <button role="tab" id="wTabC" data-wsub="check" aria-controls="wPaneC" aria-selected="${wSub==='check'}">출석 체크</button>
       <button role="tab" id="wTabM" data-wsub="roster" aria-controls="wPaneM" aria-selected="${wSub==='roster'}">교적</button>
+      <button role="tab" id="wTabB" data-wsub="bday" aria-controls="wPaneB" aria-selected="${wSub==='bday'}">생일</button>
       <button role="tab" id="wTabR" data-wsub="recon" aria-controls="wPaneR" aria-selected="${wSub==='recon'}">대조<span class="badge mis" id="wMisN" hidden></span></button></div>
     <div id="wPaneC" role="tabpanel" aria-labelledby="wTabC" ${wSub==='check'?'':'hidden'}>
     <div class="ghead"><h2>새가족팀 출석 <span class="note">${date.replace(/-/g,'.')} 주일 · <b id="wN">${n}</b>명</span></h2>
@@ -556,16 +599,23 @@ function renderWelcome(){
     <div class="filt" id="mFilt" role="group" aria-label="상태로 보기"></div>
     <div class="field"><label for="mq">이름 검색</label><input type="search" id="mq" placeholder="이름 두세 글자" autocomplete="off" value="${esc(mq)}"></div>
     <div id="mBar"></div><div id="mCard"></div><div id="mList" class="wlist"></div></div>
+    <div id="wPaneB" role="tabpanel" aria-labelledby="wTabB" ${wSub==='bday'?'':'hidden'}>
+    <div class="ghead"><div class="actions" style="margin:0;align-items:center"><button class="btn ghost sm" id="bPrev" aria-label="이전 달">◀</button>
+      <h2 style="margin:0" id="bTitle"></h2><button class="btn ghost sm" id="bNext" aria-label="다음 달">▶</button></div>
+      <button class="btn sm" id="bSave">이미지로 저장</button></div>
+    <div id="bBody"><div class="empty">불러오는 중…</div></div></div>
     <div id="wPaneR" role="tabpanel" aria-labelledby="wTabR" ${wSub==='recon'?'':'hidden'}>
     <h2 style="margin-top:0">대조 · 새가족팀 체크 ↔ 목자 체크</h2><div id="wRecon"></div></div>`;
   box.querySelectorAll('[data-wsub]').forEach(b=>b.onclick=()=>{wSub=b.dataset.wsub;
     box.querySelectorAll('[data-wsub]').forEach(x=>x.setAttribute('aria-selected',String(x===b)));
-    $('#wPaneC').hidden=wSub!=='check';$('#wPaneM').hidden=wSub!=='roster';$('#wPaneR').hidden=wSub!=='recon'});
+    $('#wPaneC').hidden=wSub!=='check';$('#wPaneM').hidden=wSub!=='roster';$('#wPaneB').hidden=wSub!=='bday';$('#wPaneR').hidden=wSub!=='recon';if(wSub==='bday')drawBday()});
+  $('#bPrev').onclick=()=>{bMonth=bMonth===1?12:bMonth-1;drawBday()};$('#bNext').onclick=()=>{bMonth=bMonth===12?1:bMonth+1;drawBday()};
+  $('#bSave').onclick=saveBdayImage;
   $('#mq').oninput=e=>{mq=e.target.value;drawMembers()};
   $('#mSelBtn').onclick=e=>{mSel=mSel?null:new Set();e.target.textContent=mSel?'선택 끝':'여러 명 선택';e.target.setAttribute('aria-pressed',String(!!mSel));drawMembers()};
   $('#ws').oninput=e=>{wq=e.target.value;drawWResults()};
   if(open)$('#wRegBtn').onclick=()=>{wReg=!wReg;drawWReg()};
-  drawWReg();drawWResults();drawWChecked();drawWCard();drawRecon();drawMembers();drawMCard();
+  drawWReg();drawWResults();drawWChecked();drawWCard();drawRecon();drawMembers();drawMCard();if(wSub==='bday')drawBday();
 }
 const wRow=(m,on)=>`<div class="wr"><button class="wname" data-card="${esc(m.id)}"><b>${esc(L(m))}</b> <span class="note">${esc(mLabel(m))}${stOf(m)!=='active'?' · '+ST[stOf(m)]:''}</span></button>
   ${yearOpen(curYear())&&recOpen(date)?`<button class="btn sm ${on?'ghost':''}" data-chk="${esc(m.id)}" aria-pressed="${on}">${on?'✓ 출석 취소':'출석'}</button>`:on?'<span class="badge ok">출석</span>':''}</div>`;
