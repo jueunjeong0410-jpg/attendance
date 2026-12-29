@@ -73,10 +73,10 @@ test('이름 맞추기: 교인 명단에 한 명뿐인 이름은 목장 명단�
 });
 
 test('동명이인 이름표: 생년 두 자리를 붙이고, 그 이름으로 찾을 수 있다', () => {
-  const ms = [{ id: 'a', name: '김가은', birthYear: 2001 }, { id: 'b', name: '김가은', birthYear: 2005 }, { id: 'c', name: '나하늘', birthYear: 1999 }];
+  const ms = [{ id: 'a', name: '나동명', birthYear: 2001 }, { id: 'b', name: '나동명', birthYear: 2005 }, { id: 'c', name: '나하늘', birthYear: 1999 }];
   const d = R.dupNameSet(ms);
-  expect(ms.map(m => R.nameLabel(m, d))).toEqual(['김가은01', '김가은05', '나하늘']);
-  expect(R.uniqueNames(ms)).toEqual({ 김가은01: 'a', 김가은05: 'b', 나하늘: 'c' });
+  expect(ms.map(m => R.nameLabel(m, d))).toEqual(['나동명01', '나동명05', '나하늘']);
+  expect(R.uniqueNames(ms)).toEqual({ 나동명01: 'a', 나동명05: 'b', 나하늘: 'c' });
 });
 
 /* ---------- 4주 연속 결석 (absentStreak) ---------- */

@@ -276,7 +276,7 @@ test('연도가 바뀌면 목장을 새로 만들고, 지난 연도 목장·기�
 
 test('출석은 한 달(31일) 전 기록까지만 고칠 수 있다: 그보다 옛날은 보기만 (목자·새가족팀 모두)', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-11-24T03:00:00Z') });
-  await seed(page, { members: FAKE_MEMBERS, welcome: { '2026-10-18': { date: '2026-10-18', checked: { m_19960215_가하늘: { name: '가하늘', at: 'x' } } } },
+  await seed(page, { members: FAKE_MEMBERS, welcome: { '2026-10-18': { date: '2026-10-18', checked: { m_19960707_가하늘: { name: '가하늘', at: 'x' } } } },
     groups: { g01: { id: 'g01', name: '1목장', order: 1, members: [{ name: '가하늘', isNew: false }] } } });
   await login(page, EDIT_PW);
   await page.goto('/#check');
@@ -370,9 +370,9 @@ async function seed(page, data) {
   await page.reload();
 }
 const FAKE_MEMBERS = {
-  m_19960215_가하늘: { name: '가하늘', birthYear: 1996, hint: '가목장', status: 'active' },
-  m_20010628_다은혜: { name: '다은혜', birthYear: 2001, hint: '새가족팀', status: 'active' },
-  m_20050327_다은혜: { name: '다은혜', birthYear: 2005, hint: '라목장', status: 'active' },
+  m_19960707_가하늘: { name: '가하늘', birthYear: 1996, hint: '가목장', status: 'active' },
+  m_20010202_다은혜: { name: '다은혜', birthYear: 2001, hint: '새가족팀', status: 'active' },
+  m_20050505_다은혜: { name: '다은혜', birthYear: 2005, hint: '라목장', status: 'active' },
 };
 
 test('명단 수정: 교인 명단과 연결되고, 동명이인은 목자가 골라서 저장·제출된다', async ({ page }) => {
@@ -386,14 +386,14 @@ test('명단 수정: 교인 명단과 연결되고, 동명이인은 목자가 �
   await expect(page.locator('.lk.ok')).toContainText('가하늘');
   await expect(page.locator('.lk.warn')).toContainText('동명이인 2명');
   await expect(page.locator('.lk.no')).toContainText('없는사람');
-  await page.selectOption('select[data-lk="다은혜"]', 'm_20050327_다은혜');
+  await page.selectOption('select[data-lk="다은혜"]', 'm_20050505_다은혜');
   await page.click('#eSave');
   await expect(page.locator('.m')).toHaveCount(3);
   let demo = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')));
   const g = Object.values(demo.groups).find(x => x.order === 1);
   expect(g.members).toEqual([
-    { name: '가하늘', isNew: false, mid: 'm_19960215_가하늘' },
-    { name: '다은혜05', isNew: false, mid: 'm_20050327_다은혜' },              // 동명이인은 생년 두 자리를 붙여 저장
+    { name: '가하늘', isNew: false, mid: 'm_19960707_가하늘' },
+    { name: '다은혜05', isNew: false, mid: 'm_20050505_다은혜' },              // 동명이인은 생년 두 자리를 붙여 저장
     { name: '없는사람', isNew: false },
   ]);
   // 다시 열면 고른 사람이 그대로 선택돼 있다
@@ -407,11 +407,11 @@ test('명단 수정: 교인 명단과 연결되고, 동명이인은 목자가 �
   await expect(page.locator('.gp[aria-pressed=true]')).toContainText('제출됨');
   demo = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')));
   const rec = Object.values(demo.att)[0];
-  expect(rec.ids).toEqual({ 가하늘: 'm_19960215_가하늘', 다은혜05: 'm_20050327_다은혜' });
+  expect(rec.ids).toEqual({ 가하늘: 'm_19960707_가하늘', 다은혜05: 'm_20050505_다은혜' });
 });
 
 test('보기·목자 권한은 연락처(전화번호)를 읽을 수 없다', async ({ page }) => {
-  await seed(page, { members: FAKE_MEMBERS, contacts: { m_19960215_가하늘: { phone: '010-9999-1111' } } });
+  await seed(page, { members: FAKE_MEMBERS, contacts: { m_19960707_가하늘: { phone: '010-9999-1111' } } });
   for (const pw of [EDIT_PW, VIEW_PW]) {
     await page.goto('/');
     await login(page, pw);
@@ -420,14 +420,14 @@ test('보기·목자 권한은 연락처(전화번호)를 읽을 수 없다', as
       await page.goto('/' + h);
       expect(await page.locator('body').innerText()).not.toContain('010-9999-1111');
     }
-    const err = await page.evaluate(async () => { try { await window.__store.getContact('m_19960215_가하늘'); return 'read'; } catch (e) { return e.code; } });
+    const err = await page.evaluate(async () => { try { await window.__store.getContact('m_19960707_가하늘'); return 'read'; } catch (e) { return e.code; } });
     expect(err).toBe('permission-denied');
     await page.evaluate(() => window.__store.logout());
   }
 });
 
 /* ---------- 새가족팀 페이지 ---------- */
-const FAKE_CONTACTS = { m_19960215_가하늘: { phone: '010-1234-5678', address: '가짜시 가짜동 1', birth: '1996-02-15', memo: '' } };
+const FAKE_CONTACTS = { m_19960707_가하늘: { phone: '010-1234-5678', address: '가짜시 가짜동 1', birth: '1996-07-07', memo: '' } };
 
 test('목자에게는 새가족 탭이 보이지만 안내만 뜨고, 검색·등록은 못 한다', async ({ page }) => {
   await seed(page, { members: FAKE_MEMBERS, contacts: FAKE_CONTACTS });
@@ -461,10 +461,10 @@ test('새가족팀: 이름 검색 → 출석 → 취소, 인원 수가 바로 �
   await expect(page.locator('#wRes .wr')).toHaveCount(2);                     // 동명이인 둘 다, 출생연도로 구분
   await expect(page.locator('#wRes')).toContainText('01년생');
   await expect(page.locator('#wRes')).toContainText('05년생');
-  await page.click('#wRes [data-chk="m_20050327_다은혜"]');
+  await page.click('#wRes [data-chk="m_20050505_다은혜"]');
   await expect(page.locator('#wN')).toHaveText('1');
   await expect(page.locator('#wChk')).toContainText('다은혜');
-  await page.click('#wChk [data-chk="m_20050327_다은혜"]');                  // 취소 → 확인 창
+  await page.click('#wChk [data-chk="m_20050505_다은혜"]');                  // 취소 → 확인 창
   await expect(page.locator('.cfm')).toContainText('정말 취소하시겠습니까?');
   await page.click('#cfmY');                                                 // 네
   await expect(page.locator('.cfm')).toHaveCount(0);
@@ -478,7 +478,7 @@ test('새가족팀: 이름을 누르면 전화번호(바로 걸기)·주소가 �
   await login(page, NF_PW);
   await page.goto('/#welcome');
   await page.fill('#ws', '가하늘');
-  await page.click('#wRes [data-card="m_19960215_가하늘"]');
+  await page.click('#wRes [data-card="m_19960707_가하늘"]');
   await expect(page.locator('#wCard a.tel')).toHaveAttribute('href', 'tel:01012345678');
   await expect(page.locator('#wCard')).toContainText('가짜시 가짜동 1');
 });
@@ -530,14 +530,14 @@ async function seedRecon(page) {
     m_20060101_신입: { name: '신입', birthYear: 2006, status: 'active', isNew: true } };
   const groups = {
     '2026_g01': { id: '2026_g01', year: 2026, name: '가목장', order: 1, members: [
-      { name: '가하늘', mid: 'm_19960215_가하늘' }, { name: '다은혜', mid: 'm_20050327_다은혜' },
+      { name: '가하늘', mid: 'm_19960707_가하늘' }, { name: '다은혜', mid: 'm_20050505_다은혜' },
       { name: '나목원', mid: 'm_19990101_나목원' }, { name: '연결안됨' }] },
     '2026_g02': { id: '2026_g02', year: 2026, name: '라목장', order: 2, members: [{ name: '라목원', mid: 'm_20000101_라목원' }] },
   };
   const att = { [`${d}_2026_g01`]: { date: d, gid: '2026_g01', groupName: '가목장', present: ['가하늘', '나목원'], worship: ['연결안됨'], absent: ['다은혜'],
-    ids: { 가하늘: 'm_19960215_가하늘', 나목원: 'm_19990101_나목원', 다은혜: 'm_20050327_다은혜' } } };
+    ids: { 가하늘: 'm_19960707_가하늘', 나목원: 'm_19990101_나목원', 다은혜: 'm_20050505_다은혜' } } };
   const ck = (name) => ({ name, at: '2026-01-01T00:00:00Z' });
-  const welcome = { [d]: { date: d, checked: { m_19960215_가하늘: ck('가하늘'), m_20050327_다은혜: ck('다은혜'), m_20060101_신입: ck('신입'), m_20000101_라목원: ck('라목원') } } };
+  const welcome = { [d]: { date: d, checked: { m_19960707_가하늘: ck('가하늘'), m_20050505_다은혜: ck('다은혜'), m_20060101_신입: ck('신입'), m_20000101_라목원: ck('라목원') } } };
   await page.evaluate((x) => localStorage.setItem('demo', JSON.stringify(x)), { members: M, groups, att, welcome });
   await page.reload();
 }
@@ -634,10 +634,10 @@ test('새가족팀 출석 취소: "정말 취소하시겠습니까?"에서 아�
   await login(page, NF_PW);
   await page.click('#tabWelcome');
   await page.fill('#ws', '하늘');
-  await page.click('#wRes [data-chk="m_19960215_가하늘"]');                   // 출석은 확인 없이 바로
+  await page.click('#wRes [data-chk="m_19960707_가하늘"]');                   // 출석은 확인 없이 바로
   await expect(page.locator('.cfm')).toHaveCount(0);
   await expect(page.locator('#wN')).toHaveText('1');
-  const cancel = () => page.click('#wChk [data-chk="m_19960215_가하늘"]');
+  const cancel = () => page.click('#wChk [data-chk="m_19960707_가하늘"]');
   await cancel();
   await expect(page.locator('.cfm [role=alertdialog]')).toContainText('가하늘 출석');
   await expect(page.locator('#cfmN')).toBeFocused();                          // 기본은 아니오
@@ -651,7 +651,7 @@ test('새가족팀 출석 취소: "정말 취소하시겠습니까?"에서 아�
   await cancel(); await page.mouse.click(5, 5);                               // 바깥
   await expect(page.locator('.cfm')).toHaveCount(0);
   await expect(page.locator('#wN')).toHaveText('1');
-  await page.click('#wRes [data-chk="m_19960215_가하늘"]');                   // 검색 결과의 취소도 똑같이
+  await page.click('#wRes [data-chk="m_19960707_가하늘"]');                   // 검색 결과의 취소도 똑같이
   await page.click('#cfmY');
   await expect(page.locator('#wN')).toHaveText('0');
 });
@@ -668,15 +668,15 @@ test('목장 13개 만들기: "정말 만들까요?"에서 아니오면 아무�
   await expect(page.locator('#make13')).toBeVisible();
 });
 
-const LEG = { g01: { id: 'g01', name: '정주은', leader: '정주은', order: 1, members: [{ name: '가하늘' }] },
-  g02: { id: 'g02', name: '기상준', leader: '기상준', order: 2, members: [{ name: '나목원' }] } };
+const LEG = { g01: { id: 'g01', name: '소망길', leader: '소망길', order: 1, members: [{ name: '가하늘' }] },
+  g02: { id: 'g02', name: '은혜길', leader: '은혜길', order: 2, members: [{ name: '나목원' }] } };
 const strayGroups = () => { const o = { ...LEG }; for (let i = 1; i <= 13; i++) { const id = '2026_g' + String(i).padStart(2, '0'); o[id] = { id, year: 2026, name: i + '목장', leader: '', members: [], order: i }; } return o; };
 
 test('실수로 생긴 빈 "1목장"~"13목장"(예전 2026 목장이 있을 때)은 출석체크·대시보드에 안 보인다', async ({ page }) => {
   await seed(page, { groups: strayGroups() });
   await login(page, EDIT_PW);
   await page.goto('/#check');
-  await expect(page.locator('.gp')).toHaveText(['정주은정주은', '기상준기상준']);   // 목장 이름 + 목자
+  await expect(page.locator('.gp')).toHaveText(['소망길소망길', '은혜길은혜길']);   // 목장 이름 + 목자
   await page.goto('/#dashboard');
   await expect(page.locator('#rows .row')).toHaveCount(2);
   await expect(page.locator('#rows')).not.toContainText('1목장');
@@ -689,7 +689,7 @@ test('빈 기본 목장도 이름·목자·명단 중 하나라도 있으면 보
   await seed(page, { groups: g });
   await login(page, EDIT_PW);
   await page.goto('/#check');
-  await expect(page.locator('.gp')).toHaveText(['정주은정주은', '기상준기상준', '3목장', '새목자']);
+  await expect(page.locator('.gp')).toHaveText(['소망길소망길', '은혜길은혜길', '3목장', '새목자']);
 });
 
 test('새해(2027) 처음 만든 "1목장"~"13목장"은 숨기지 않는다', async ({ page }) => {
@@ -753,7 +753,7 @@ test('새가족 등록·출석 체크도 구글 시트에 업데이트 신호를
   await login(page, NF_PW);
   await page.goto('/#welcome');
   await page.fill('#ws', '가하늘');
-  await page.click('#wRes [data-chk="m_19960215_가하늘"]');
+  await page.click('#wRes [data-chk="m_19960707_가하늘"]');
   await page.waitForTimeout(3600);
   expect(Number(await (await request.get('/__pings')).text())).toBeGreaterThanOrEqual(1);
 });
@@ -780,7 +780,7 @@ test('동명이인 표시: 이름 뒤에 생년 두 자리 (새가족 검색·�
   await page.goto('/#welcome');
   await page.fill('#ws', '은혜');
   await expect(page.locator('#wRes .wname b')).toHaveText(['다은혜01', '다은혜05']);
-  await page.click('#wRes [data-chk="m_20010628_다은혜"]');
+  await page.click('#wRes [data-chk="m_20010202_다은혜"]');
   await expect(page.locator('#wChk .wname b')).toHaveText(['다은혜01']);
   const demo = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')));
   expect(Object.values(Object.values(demo.welcome)[0].checked)[0].name).toBe('다은혜01');   // 저장도 다은혜01
@@ -834,16 +834,16 @@ test('새가족 알림 채널 설정은 새가족팀만 읽을 수 있다', asyn
 
 /* ---------- 교적: 재적 명단 · 상태 필터 · 여러 명 한꺼번에 · 사진 · 연도별 소속 ---------- */
 const RM = {
-  m_19960215_가하늘: { name: '가하늘', birthYear: 1996, status: 'active' },
+  m_19960707_가하늘: { name: '가하늘', birthYear: 1996, status: 'active' },
   m_19990101_나목원: { name: '나목원', birthYear: 1999, status: 'active' },
   m_20000101_다미배: { name: '다미배', birthYear: 2000, status: 'active' },
   m_20010101_라장기: { name: '라장기', birthYear: 2001, status: 'break' },
   m_20020101_마퇴원: { name: '마퇴원', birthYear: 2002, status: 'left' },
   m_19980101_바목자: { name: '바목자', birthYear: 1998, status: 'active' },
 };
-const RG = {   // 2025: 가하늘은 정주은 목장 → 2026: 기상준 목장
-  '2025_g01': { id: '2025_g01', year: 2025, name: '정주은', leader: '', order: 1, members: [{ name: '가하늘', mid: 'm_19960215_가하늘' }] },
-  g01: { id: 'g01', name: '기상준', leader: '바목자', order: 1, members: [{ name: '가하늘', mid: 'm_19960215_가하늘' }, { name: '나목원' }] },
+const RG = {   // 2025: 가하늘은 소망길 목장 → 2026: 은혜길 목장
+  '2025_g01': { id: '2025_g01', year: 2025, name: '소망길', leader: '', order: 1, members: [{ name: '가하늘', mid: 'm_19960707_가하늘' }] },
+  g01: { id: 'g01', name: '은혜길', leader: '바목자', order: 1, members: [{ name: '가하늘', mid: 'm_19960707_가하늘' }, { name: '나목원' }] },
 };
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');
 async function openRoster(page) {
@@ -861,7 +861,7 @@ test('교적: 처음엔 재적 명단, 장기결석자·퇴원·미배정으로 
   await expect(page.locator('#mFilt [data-mf="left"]')).toHaveText('퇴원 1');
   await expect(page.locator('#mFilt [data-mf="none"]')).toHaveText(/목장 미배정 2$/);       // 다미배 + 라장기(퇴원은 빼요)
   await expect(rosterNames(page)).toHaveText(['가하늘', '나목원', '다미배', '바목자']);
-  await expect(page.locator('#mList')).toContainText('기상준(목자)');                       // 목자는 자기 목장
+  await expect(page.locator('#mList')).toContainText('은혜길(목자)');                       // 목자는 자기 목장
   await page.click('#mFilt [data-mf="none"]');
   await expect(rosterNames(page)).toHaveText(['다미배', '라장기']);
   await page.click('#mFilt [data-mf="break"]');
@@ -897,34 +897,34 @@ test('교적: 여러 명 선택해서 한꺼번에 장기결석자로, 다시 �
   expect(d['m_19990101_나목원'].name).toBe('나목원');                                // 다른 정보는 그대로
 });
 
-test('교적 카드: 이름을 누르면 사진·상태·연도별 소속(2025 정주은 → 2026 기상준), 사진 올리기·지우기', async ({ page }) => {
+test('교적 카드: 이름을 누르면 사진·상태·연도별 소속(2025 소망길 → 2026 은혜길), 사진 올리기·지우기', async ({ page }) => {
   await openRoster(page);
-  await page.click('#mList [data-mcard="m_19960215_가하늘"]');
+  await page.click('#mList [data-mcard="m_19960707_가하늘"]');
   const card = page.locator('#mCard');
   await expect(card).toContainText('재적');
-  await expect(card.locator('[data-hist]')).toHaveText('2025 정주은2026 기상준');
+  await expect(card.locator('[data-hist]')).toHaveText('2025 소망길2026 은혜길');
   await expect(card.locator('.ph0')).toHaveText('사진 없음');
   await card.locator('[data-pfile]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: TINY_PNG });
   await expect(card.locator('.photo img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')).photos['m_19960215_가하늘'].data);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('demo')).photos['m_19960707_가하늘'].data);
   expect(saved.startsWith('data:image/jpeg;base64,')).toBe(true);
   expect(saved.length).toBeLessThan(200000);
   await card.locator('[data-pdel]').click();
   await page.click('#cfmY');
   await expect(card.locator('.ph0')).toHaveText('사진 없음');
   await page.click('#mList [data-mcard="m_19980101_바목자"]');
-  await expect(page.locator('#mCard [data-hist]')).toHaveText('2026 기상준 (목자)');
+  await expect(page.locator('#mCard [data-hist]')).toHaveText('2026 은혜길 (목자)');
 });
 
 test('교적·사진은 새가족팀만: 목자에게는 교적 칸이 없고, 사진은 읽을 수도 올릴 수도 없다', async ({ page }) => {
-  await seed(page, { members: RM, groups: RG, photos: { m_19960215_가하늘: { data: 'data:image/jpeg;base64,AAAA' } } });
+  await seed(page, { members: RM, groups: RG, photos: { m_19960707_가하늘: { data: 'data:image/jpeg;base64,AAAA' } } });
   await login(page, EDIT_PW);
   await page.goto('/#welcome');
   await expect(page.locator('#wTabM')).toHaveCount(0);
   const r = await page.evaluate(async () => {
     const out = [];
-    for (const f of [() => window.__store.getPhoto('m_19960215_가하늘'), () => window.__store.setPhoto('m_19960215_가하늘', { data: '' }),
-      () => window.__store.setStatuses([['m_19960215_가하늘', { name: '가하늘', status: 'left' }]])]) {
+    for (const f of [() => window.__store.getPhoto('m_19960707_가하늘'), () => window.__store.setPhoto('m_19960707_가하늘', { data: '' }),
+      () => window.__store.setStatuses([['m_19960707_가하늘', { name: '가하늘', status: 'left' }]])]) {
       try { await f(); out.push('ok'); } catch (e) { out.push(e.code); }
     }
     return out;
@@ -940,7 +940,7 @@ const RM2 = {
 };
 const RG2 = { g01: { id: 'g01', name: '가목장', leader: '마목자', order: 1, members: [{ name: '가하늘', mid: 'm_a' }, { name: '나목원' }] },
   '2025_g01': { id: '2025_g01', year: 2025, name: '옛목장', order: 1, members: [{ name: '가하늘', mid: 'm_a' }] } };
-const RC2 = { m_a: { phone: '010-1111-2222', address: '가짜시 1', birth: '1996-02-15', memo: '' } };
+const RC2 = { m_a: { phone: '010-1111-2222', address: '가짜시 1', birth: '1996-07-07', memo: '' } };
 async function openRoster2(page) {
   await seed(page, { members: RM2, groups: RG2, contacts: RC2 });
   await login(page, NF_PW);
@@ -1085,7 +1085,7 @@ test('생일 칸은 새가족팀만 (생년월일은 새가족팀만 읽을 수 
 
 /* ---------- 목원 정보 (목자): 군입대·제대·결혼 날짜, 메모 ---------- */
 const NM = { a: { name: '가하늘', birthYear: 1996 }, b: { name: '나목원', birthYear: 1999 } };
-const NG = { g01: { id: 'g01', name: '정주은', leader: '정주은', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나목원' }, { name: '다연결안됨' }] } };
+const NG = { g01: { id: 'g01', name: '소망길', leader: '소망길', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나목원' }, { name: '다연결안됨' }] } };
 test('목원 정보: 목자가 [목원 정보]에서 군입대·제대·결혼 날짜와 메모를 적고 저장, 배지로 보인다', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-27T10:00:00+09:00') });
   await seed(page, { members: NM, groups: NG });

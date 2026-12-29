@@ -117,10 +117,10 @@ test('Firebase 접속: 구글 로그인이 안 되면 예전 방식(보기 계�
 const HEAD = ['번호', '반', '이름', '출결번호', '생년월일', '학교', '학년', '어머니전화', '아버지전화', '학생전화', '입금명', '수강료', '납부일', '주소', '메모', '등록일'];
 const row = (n, name, birth, hint, phone, addr = '', memo = '', reg = '2025-01-05 14:31:05') => [n, '청년부', name, '', birth, hint, '', '', '', phone, '', '0', '1', addr, memo, reg];
 const roster = [HEAD,
-  row(1, '가하늘', '1996-02-15', '가목장', '1012345678'),
-  row(2, '나소망', '2006-10-25', '목자', '1098765432', '가짜동 1번지', '가짜 메모'),
-  row(3, '다은혜', '2001-06-28', '새가족팀', '1011112222'),
-  row(4, '다은혜', '2005-03-27', '라목장', '1033334444'),      // 동명이인: 생일이 달라서 따로
+  row(1, '가하늘', '1996-07-07', '가목장', '1012345678'),
+  row(2, '나소망', '2006-08-08', '목자', '1098765432', '가짜동 1번지', '가짜 메모'),
+  row(3, '다은혜', '2001-02-02', '새가족팀', '1011112222'),
+  row(4, '다은혜', '2005-05-05', '라목장', '1033334444'),      // 동명이인: 생일이 달라서 따로
   row(5, '', '', '', ''),                                          // 빈 줄은 건너뜀
 ];
 
@@ -128,17 +128,17 @@ test('명단 가져오기: 전화번호 앞 0 복원·하이픈, 동명이인은
   const ctx = makeAppsScriptGlobals({ ss: makeSpreadsheet() });
   vm.createContext(ctx); vm.runInContext(code, ctx);
   const docs = JSON.parse(JSON.stringify(ctx.rosterToDocs(roster)));
-  expect(docs.map(d => d.id)).toEqual(['m_19960215_가하늘', 'm_20061025_나소망', 'm_20010628_다은혜', 'm_20050327_다은혜']);
+  expect(docs.map(d => d.id)).toEqual(['m_19960707_가하늘', 'm_20060808_나소망', 'm_20010202_다은혜', 'm_20050505_다은혜']);
   expect(docs[0].contact.phone).toBe('010-1234-5678');
   expect(docs[0].member).toEqual({ name: '가하늘', status: 'active', hint: '가목장', registeredAt: '2025-01-05', birthYear: 1996 });
-  expect(docs[1].contact).toEqual({ phone: '010-9876-5432', address: '가짜동 1번지', birth: '2006-10-25', memo: '가짜 메모' });
+  expect(docs[1].contact).toEqual({ phone: '010-9876-5432', address: '가짜동 1번지', birth: '2006-08-08', memo: '가짜 메모' });
   // 모두가 보는 교인 명단(member)에는 전화번호·주소·생일이 없다
   docs.forEach(d => expect(Object.keys(d.member).sort()).toEqual(['birthYear', 'hint', 'name', 'registeredAt', 'status']));
 });
 
 test('명단 가져오기: 이미 앱에 있는 사람은 건드리지 않고(여러 번 눌러도 중복 없음), 연락처는 따로 저장', () => {
   const ss = makeSpreadsheet(['전체인원'], { '전체인원': roster });
-  const ctx = makeAppsScriptGlobals({ ss, collections: { members: [{ id: 'm_19960215_가하늘', name: '가하늘' }] } });
+  const ctx = makeAppsScriptGlobals({ ss, collections: { members: [{ id: 'm_19960707_가하늘', name: '가하늘' }] } });
   vm.createContext(ctx); vm.runInContext(code, ctx);
   const msg = ctx.importRoster();
   expect(msg).toContain('새로 3명');
@@ -146,10 +146,10 @@ test('명단 가져오기: 이미 앱에 있는 사람은 건드리지 않고(�
   const paths = writes.map(w => w.update.name.split('/documents/')[1]);
   expect(paths.filter(p => p.startsWith('members/')).length).toBe(3);
   expect(paths.filter(p => p.startsWith('contacts/')).length).toBe(3);
-  expect(paths).not.toContain('members/m_19960215_가하늘');
+  expect(paths).not.toContain('members/m_19960707_가하늘');
   // 교인 문서는 '없을 때만 만들기' 조건이 붙어서, 앱에서 고친 내용을 덮어쓰지 않는다
   writes.filter(w => w.update.name.includes('/members/')).forEach(w => expect(w.currentDocument).toEqual({ exists: false }));
-  expect(writes.find(w => w.update.name.endsWith('contacts/m_20061025_나소망')).update.fields.phone).toEqual({ stringValue: '010-9876-5432' });
+  expect(writes.find(w => w.update.name.endsWith('contacts/m_20060808_나소망')).update.fields.phone).toEqual({ stringValue: '010-9876-5432' });
 });
 
 test('명단 가져오기: 스크립트 주인의 구글 로그인이 아니면(보기 계정) 하지 않는다', () => {
@@ -254,14 +254,14 @@ const CB = [['2026-11'], CB_HEAD,
   cbRow('4', '모르는사람', [22]),
   cbRow('5', '안온사람', []),
 ];
-const ROSTER = [HEAD, row(1, '가하늘', '1996-02-15', '', '1012345678'), row(2, '다은혜', '2001-06-28', '', '1011112222'), row(3, '다은혜', '2005-03-27', '', '1033334444')];
-const CB_MEMBERS = [{ id: 'm_19960215_가하늘', name: '가하늘' }, { id: 'm_20010628_다은혜', name: '다은혜' }, { id: 'm_20050327_다은혜', name: '다은혜' }];
+const ROSTER = [HEAD, row(1, '가하늘', '1996-07-07', '', '1012345678'), row(2, '다은혜', '2001-02-02', '', '1011112222'), row(3, '다은혜', '2005-05-05', '', '1033334444')];
+const CB_MEMBERS = [{ id: 'm_19960707_가하늘', name: '가하늘' }, { id: 'm_20010202_다은혜', name: '다은혜' }, { id: 'm_20050505_다은혜', name: '다은혜' }];
 
 test('출결버스 표 → 주일별 출석: 주일만, 동명이인은 번호로, 못 찾은 사람은 따로', () => {
   const c = ctxFor({});
   const r = JSON.parse(JSON.stringify(c.checkbusToWelcome(CB, '2026-11', c.rosterIdsByNo(ROSTER), {})));
-  expect(r.byDate).toEqual({ '2026-11-01': { m_19960215_가하늘: '가하늘' }, '2026-11-08': { m_19960215_가하늘: '가하늘' },
-    '2026-11-15': { m_20010628_다은혜: '다은혜' }, '2026-11-22': { m_20050327_다은혜: '다은혜' }, '2026-11-29': {} });
+  expect(r.byDate).toEqual({ '2026-11-01': { m_19960707_가하늘: '가하늘' }, '2026-11-08': { m_19960707_가하늘: '가하늘' },
+    '2026-11-15': { m_20010202_다은혜: '다은혜' }, '2026-11-22': { m_20050505_다은혜: '다은혜' }, '2026-11-29': {} });
   expect(r.unmatched).toEqual(['모르는사람']);
   expect(() => c.checkbusToWelcome(CB, '', {}, {})).toThrow(/연월/);
 });
@@ -277,8 +277,8 @@ test('출결버스 가져오기: 새가족팀 출석에 더하고(기존 체크 
   const w = c.commits[0].writes;
   expect(w.map(x => x.update.name.split('/').pop()).sort()).toEqual(['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22']);
   const d22 = w.find(x => x.update.name.endsWith('2026-11-22')).update.fields.checked.mapValue.fields;
-  expect(Object.keys(d22).sort()).toEqual(['m_20050327_다은혜', 'm_새가족']);              // 기존 체크 유지
-  expect(d22.m_20050327_다은혜.mapValue.fields.name).toEqual({ stringValue: '다은혜' });     // (테스트 명단엔 출생연도가 없어 그대로)
+  expect(Object.keys(d22).sort()).toEqual(['m_20050505_다은혜', 'm_새가족']);              // 기존 체크 유지
+  expect(d22.m_20050505_다은혜.mapValue.fields.name).toEqual({ stringValue: '다은혜' });     // (테스트 명단엔 출생연도가 없어 그대로)
   expect(ss.getSheetByName('분기별통계')).not.toBeNull();                                    // 가져온 뒤 시트 업데이트
 });
 
@@ -289,13 +289,13 @@ test('출결버스 가져오기: 스크립트 주인의 구글 로그인이 아�
   expect(() => c.importCheckbus()).toThrow(/구글 로그인으로만/);
 });
 
-test('동명이인 표시: 시트 새가족 탭에 생년 두 자리 (예: 김가은05)', () => {
-  const ms = [{ id: 'm_a', name: '김가은', birthYear: 2001, isNew: true, registeredAt: '2026-11-20' },
-    { id: 'm_b', name: '김가은', birthYear: 2005, isNew: true, registeredAt: '2026-11-21' }];
+test('동명이인 표시: 시트 새가족 탭에 생년 두 자리 (예: 나동명05)', () => {
+  const ms = [{ id: 'm_a', name: '나동명', birthYear: 2001, isNew: true, registeredAt: '2026-11-20' },
+    { id: 'm_b', name: '나동명', birthYear: 2005, isNew: true, registeredAt: '2026-11-21' }];
   const ss = makeSpreadsheet();
   runNC(ss, { members: ms });
   const sh = ss.getSheetByName('새가족');
-  expect([sh.value(3, 3), sh.value(4, 3)]).toEqual(['김가은05', '김가은01']);
+  expect([sh.value(3, 3), sh.value(4, 3)]).toEqual(['나동명05', '나동명01']);
 });
 
 test('새가족 알림 채널: 시트 스크립트가 회계팀 채널 이름을 Firebase config/notify 에 넣어 둔다 (앱이 읽어서 바로 보냄)', () => {
@@ -378,12 +378,12 @@ test('출석현황 탭: 목장 열 "기타"에 출석 기록이 없어도 어느
   const wel = [{ id: '2026-11-22', date: '2026-11-22', checked: { m9: { name: '사출석' } } }];
   const ms = [{ id: 'm1', name: '가목자' }, { id: 'm2', name: '나하늘' }, { id: 'm9', name: '사출석' },
     { id: 'm3', name: '하기록없음' }, { id: 'm4', name: '마쉬는중', status: 'break' }, { id: 'm5', name: '바떠남', status: 'left' },
-    { id: 'm6', name: '김가은', birthYear: 2001 }, { id: 'm7', name: '김가은', birthYear: 2005 }, { id: 'm8', name: '옛목원' }];
+    { id: 'm6', name: '나동명', birthYear: 2001 }, { id: 'm7', name: '나동명', birthYear: 2005 }, { id: 'm8', name: '옛목원' }];
   run(ss, rs, { groups: gs, collections: { welcome: wel, members: ms } });
   const sh = ss.getSheetByName('2026 출석현황');
   const rows = []; for (let r = 5; r < 30; r++) if (sh.value(r, 2)) rows.push([sh.value(r, 1), sh.value(r, 2)]);
   const etc = rows.filter(r => r[0] === '기타').map(r => r[1]);
-  expect(etc).toEqual(['김가은01', '김가은05', '마쉬는중', '사출석', '옛목원', '하기록없음']);   // 가나다순, 2026 목장에 없는 사람 모두
+  expect(etc).toEqual(['나동명01', '나동명05', '마쉬는중', '사출석', '옛목원', '하기록없음']);   // 가나다순, 2026 목장에 없는 사람 모두
   expect(etc).not.toContain('바떠남');                                                // 떠난 사람은 빼요
   expect(rows.filter(r => r[1] === '가목자' || r[1] === '나하늘').map(r => r[0])).toEqual(['가목장', '가목장']);   // 목장에 있는 사람은 '기타'에 또 안 나옴
   expect(rows.map(r => r[0])).not.toContain('목장 미배정');
@@ -521,14 +521,14 @@ test('불일치 알림: 다른 목장의 목자 채널과 새가족팀 채널로
   expect(c.pushes.map(p => p.message).join(' ')).not.toMatch(/010-|주소/);      // 연락처는 알림에 없음
 });
 
-test('불일치 알림: 목장 이름이 "목장"으로 안 끝나면 붙여 주고(정주은 → 정주은목장), 목장마다 한 줄씩 새가족팀에', () => {
-  const G = [{ ...MG2[0], name: '정주은' }, { ...MG2[1], name: '기상준', members: [{ name: '라목원', mid: 'd' }] }];
+test('불일치 알림: 목장 이름이 "목장"으로 안 끝나면 붙여 주고(소망길 → 소망길목장), 목장마다 한 줄씩 새가족팀에', () => {
+  const G = [{ ...MG2[0], name: '소망길' }, { ...MG2[1], name: '은혜길', members: [{ name: '라목원', mid: 'd' }] }];
   const recs = [REC2[0], { ...REC2[1], present: [], absent: ['라목원'] }];
   const c = ctxFor({ groups: G, records: recs, now: '2026-11-22', props: {},
     collections: { members: MM, welcome: [{ id: '2026-11-22', date: '2026-11-22', checked: { a: { name: '가하늘' }, b: { name: '나목원' }, d: { name: '라목원' } } }] } });
   c.setupMokjaAlerts(); c.pushes.length = 0;
   expect(c.remindMismatch()).toBe('mismatch 1');
-  expect(c.pushes[0].message.split('\n')[0]).toBe('기상준목장 (라목원) 출석체크 확인 후 다시 반영해주세요.');
+  expect(c.pushes[0].message.split('\n')[0]).toBe('은혜길목장 (라목원) 출석체크 확인 후 다시 반영해주세요.');
   const c2 = mmCtx({ a: { name: '가하늘' }, c: { name: '다은혜' } });
   c2.SpreadsheetApp.getActive();
   expect(c2.remindMismatch()).toBe('mismatch 3');                                // 가목장 2 + 라목장 1(새가족팀 쪽 누락)
@@ -576,23 +576,23 @@ test('교적부 탭: 재적 → 장기결석자 → 퇴원, 올해 목장(목자
   const ss = makeSpreadsheet();
   const ms = [{ id: 'a', name: '가하늘', birthYear: 1996, registeredAt: '2025-03-02' }, { id: 'b', name: '나쉼표', status: 'break' },
     { id: 'c', name: '다퇴원', status: 'left' }, { id: 'd', name: '라목자' }, { id: 'e', name: '마미배정' },
-    { id: 'f', name: '김가은', birthYear: 2001 }, { id: 'g', name: '김가은', birthYear: 2005 }];
-  const gs = [{ id: '2025_g01', year: 2025, name: '정주은', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '다퇴원', mid: 'c' }] },
-    { id: 'g01', name: '기상준', leader: '라목자', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '김가은05' }] }];
-  const cs = [{ id: 'a', phone: '010-1111-2222', address: '가짜시 1', birth: '1996-02-15', memo: '가짜 메모' }];
+    { id: 'f', name: '나동명', birthYear: 2001 }, { id: 'g', name: '나동명', birthYear: 2005 }];
+  const gs = [{ id: '2025_g01', year: 2025, name: '소망길', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '다퇴원', mid: 'c' }] },
+    { id: 'g01', name: '은혜길', leader: '라목자', order: 1, members: [{ name: '가하늘', mid: 'a' }, { name: '나동명05' }] }];
+  const cs = [{ id: 'a', phone: '010-1111-2222', address: '가짜시 1', birth: '1996-07-07', memo: '가짜 메모' }];
   run(ss, [], { groups: gs, collections: { members: ms, contacts: cs, welcome: [] }, password: false });
   const r = ss.getSheetByName('교적부');
   const row = (n) => Array.from({ length: 8 }, (_, c) => r.value(n, c + 1));
   expect(row(2)).toEqual(['이름', '생년월일', '상태', '2026 목장', '전화번호', '주소', '등록일', '메모']);
-  expect(row(3)).toEqual(['가하늘', '1996-02-15', '재적', '기상준', '010-1111-2222', '가짜시 1', '2025-03-02', '가짜 메모']);
+  expect(row(3)).toEqual(['가하늘', '1996-07-07', '재적', '은혜길', '010-1111-2222', '가짜시 1', '2025-03-02', '가짜 메모']);
   const body = []; for (let n = 3; n < 12; n++) if (r.value(n, 1)) body.push([r.value(n, 1), r.value(n, 3), r.value(n, 4)]);
-  expect(body).toEqual([['가하늘', '재적', '기상준'], ['김가은01', '재적', '미배정'], ['김가은05', '재적', '기상준'], ['라목자', '재적', '기상준(목자)'],
+  expect(body).toEqual([['가하늘', '재적', '은혜길'], ['나동명01', '재적', '미배정'], ['나동명05', '재적', '은혜길'], ['라목자', '재적', '은혜길(목자)'],
     ['마미배정', '재적', '미배정'], ['나쉼표', '장기결석자', '미배정'], ['다퇴원', '퇴원', '']]);
   const h = ss.getSheetByName('연도별 소속');
   expect([1, 2, 3, 4].map(c => h.value(2, c))).toEqual(['이름', '상태', '2025', '2026']);
   const hrow = (name) => { for (let n = 3; n < 12; n++) if (h.value(n, 1) === name) return [3, 4].map(c => h.value(n, c)); };
-  expect(hrow('가하늘')).toEqual(['정주은', '기상준']);                     // 2025 정주은 → 2026 기상준, 지난해는 그대로
-  expect(hrow('다퇴원')).toEqual(['정주은', '']);
+  expect(hrow('가하늘')).toEqual(['소망길', '은혜길']);                     // 2025 소망길 → 2026 은혜길, 지난해는 그대로
+  expect(hrow('다퇴원')).toEqual(['소망길', '']);
   expect(ss.sheets.slice(0, 3).map(s => s.name)).toEqual(['분기별통계', '새가족', '2026 출석현황']);   // 앞쪽 탭 순서는 그대로
 });
 
@@ -631,14 +631,14 @@ test('4주 연속 결석: 그 목장 목자 채널로 "아래 양식대로 장�
   const D = ['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22'];
   const ids = { 가목자: 'a', 나하늘: 'b' };
   const recs = D.map(d => ({ date: d, gid: 'g01', present: ['가목자'], worship: [], absent: ['나하늘'], ids }));
-  const G = [{ id: 'g01', name: '정주은', leader: '가목자', order: 1, members: [{ name: '가목자', mid: 'a' }, { name: '나하늘', mid: 'b' }] }];
+  const G = [{ id: 'g01', name: '소망길', leader: '가목자', order: 1, members: [{ name: '가목자', mid: 'a' }, { name: '나하늘', mid: 'b' }] }];
   const c = ctxFor({ groups: G, records: recs, now: '2026-11-22', props: {}, collections: { members: [{ id: 'a', name: '가목자' }, { id: 'b', name: '나하늘' }], welcome: [], notes: [] } });
   c.setupMokjaAlerts(); c.pushes.length = 0;
   const topics = JSON.parse(c.props.MOKJA_TOPICS);
   c.remindMismatch();
   const p = c.pushes.find(x => x.title.includes('4주 연속 결석'));
   expect(p.topic).toBe(topics[0]);
-  expect(p.title).toBe('[청년부] 정주은 목장 4주 연속 결석 1명');
+  expect(p.title).toBe('[청년부] 소망길 목장 4주 연속 결석 1명');
   expect(p.message.split('\n').slice(0, 2)).toEqual(['아래 양식대로 장기결석 사유를 ‘메모’란에 적어주세요.', '나하늘 장기결석 사유: ~~~~~~']);
 });
 
@@ -652,16 +652,16 @@ test('교적부 탭: 목원 정보(군입대·제대·결혼·목자 메모)도 
 
 test('목자는 출석현황 "기타" 줄에 넣지 않고(교적부에만), "메인" 탭이 있으면 언제나 맨 앞', () => {
   const ss = makeSpreadsheet(['분기별통계', '메인']);
-  const gs = [{ id: 'g01', name: '정주은', leader: '정주은', order: 1, members: [{ name: '가하늘', mid: 'a' }] }];
-  const ms = [{ id: 'l', name: '정주은' }, { id: 'a', name: '가하늘' }, { id: 'x', name: '나미배정' }];
-  const wel = [{ id: '2026-11-22', date: '2026-11-22', checked: { l: { name: '정주은' }, x: { name: '나미배정' } } }];
+  const gs = [{ id: 'g01', name: '소망길', leader: '소망길', order: 1, members: [{ name: '가하늘', mid: 'a' }] }];
+  const ms = [{ id: 'l', name: '소망길' }, { id: 'a', name: '가하늘' }, { id: 'x', name: '나미배정' }];
+  const wel = [{ id: '2026-11-22', date: '2026-11-22', checked: { l: { name: '소망길' }, x: { name: '나미배정' } } }];
   run(ss, [], { groups: gs, collections: { members: ms, welcome: wel, contacts: [] }, password: false });
   const sh = ss.getSheetByName('2026 출석현황');
   const etc = []; for (let r = 5; r < 20; r++) if (sh.value(r, 1) === '기타') etc.push(sh.value(r, 2));
   expect(etc).toEqual(['나미배정']);
   expect(ss.sheets.slice(0, 4).map(s => s.name)).toEqual(['메인', '분기별통계', '새가족', '2026 출석현황']);
   const book = ss.getSheetByName('교적부'); const names = []; for (let r = 3; r < 8; r++) if (book.value(r, 1)) names.push(book.value(r, 1));
-  expect(names).toContain('정주은');
+  expect(names).toContain('소망길');
 });
 
 /* ---------- '메인' ↔ 앱 교인 명단 동기화 ---------- */
@@ -676,8 +676,8 @@ function mainCtx(rows, members, contacts, props = {}) {
 const writesOf = (c) => c.commits.flatMap(x => x.writes).map(w => [w.update.name.split('/documents/')[1], w.update.fields]);
 
 test('메인 동기화: 메인에만 있는 사람은 앱에 추가(재적), 같은 사람(이름+생년월일)은 그대로, 메인이 첫 번째 탭', () => {
-  const { c, ss } = mainCtx([mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1'), mainRow('나새로', '2001-03-04', '01033334444', '가짜시 2', '2026-04-12')],
-    [{ id: 'm_19960215_가하늘', name: '가하늘', birthYear: 1996 }], [{ id: 'm_19960215_가하늘', phone: '010-1111-2222', address: '가짜시 1', birth: '1996-02-15' }]);
+  const { c, ss } = mainCtx([mainRow('가하늘', '1996-07-07', '01011112222', '가짜시 1'), mainRow('나새로', '2001-03-04', '01033334444', '가짜시 2', '2026-04-12')],
+    [{ id: 'm_19960707_가하늘', name: '가하늘', birthYear: 1996 }], [{ id: 'm_19960707_가하늘', phone: '010-1111-2222', address: '가짜시 1', birth: '1996-07-07' }]);
   c.updateAttendanceSheet();
   const w = writesOf(c);
   expect(w.filter(([p]) => p.startsWith('members/')).map(([p]) => p)).toEqual(['members/m_20010304_나새로']);
@@ -685,35 +685,35 @@ test('메인 동기화: 메인에만 있는 사람은 앱에 추가(재적), 같
   expect(nm.status).toEqual({ stringValue: 'active' });
   expect(nm.registeredAt).toEqual({ stringValue: '2026-04-12' });
   expect(w.find(([p]) => p === 'contacts/m_20010304_나새로')[1].phone).toEqual({ stringValue: '010-3333-4444' });
-  expect(w.some(([p]) => p === 'contacts/m_19960215_가하늘')).toBe(false);          // 같으면 안 건드려요
+  expect(w.some(([p]) => p === 'contacts/m_19960707_가하늘')).toBe(false);          // 같으면 안 건드려요
   expect(ss.sheets[0].name).toBe('메인');
 });
 
 test('메인 동기화: 연락처·주소는 시트에서 바뀌면 시트 → 앱, 앱에서만 바뀌면 앱 → 시트(앞의 0 유지)', () => {
-  const id = 'm_19960215_가하늘', mem = [{ id, name: '가하늘', birthYear: 1996 }];
+  const id = 'm_19960707_가하늘', mem = [{ id, name: '가하늘', birthYear: 1996 }];
   // 1번째: 처음엔 메인이 기준
-  let r = mainCtx([mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1')], mem, [{ id, phone: '010-9999-0000', address: '가짜시 1', birth: '1996-02-15' }]);
+  let r = mainCtx([mainRow('가하늘', '1996-07-07', '01011112222', '가짜시 1')], mem, [{ id, phone: '010-9999-0000', address: '가짜시 1', birth: '1996-07-07' }]);
   r.c.updateAttendanceSheet();
   expect(writesOf(r.c).find(([p]) => p === 'contacts/' + id)[1].phone).toEqual({ stringValue: '010-1111-2222' });
   const props = r.c.props;
   // 2번째: 앱에서 주소만 바꿈 → 시트 주소 칸에 적어요
-  r = mainCtx([mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1')], mem, [{ id, phone: '010-1111-2222', address: '새주소 5', birth: '1996-02-15' }], props);
+  r = mainCtx([mainRow('가하늘', '1996-07-07', '01011112222', '가짜시 1')], mem, [{ id, phone: '010-1111-2222', address: '새주소 5', birth: '1996-07-07' }], props);
   r.c.updateAttendanceSheet();
   expect(r.ss.getSheetByName('메인').value(2, 5)).toBe('새주소 5');
   expect(writesOf(r.c).some(([p]) => p === 'contacts/' + id)).toBe(false);
   // 3번째: 시트에서 전화번호를 바꿈 → 앱으로
-  r = mainCtx([mainRow('가하늘', '1996-02-15', '01055556666', '새주소 5')], mem, [{ id, phone: '010-1111-2222', address: '새주소 5', birth: '1996-02-15' }], r.c.props);
+  r = mainCtx([mainRow('가하늘', '1996-07-07', '01055556666', '새주소 5')], mem, [{ id, phone: '010-1111-2222', address: '새주소 5', birth: '1996-07-07' }], r.c.props);
   r.c.updateAttendanceSheet();
   expect(writesOf(r.c).find(([p]) => p === 'contacts/' + id)[1].phone).toEqual({ stringValue: '010-5555-6666' });
   // 4번째: 앱에서 전화번호 바꿈 → 시트엔 '01077778888 (글자로)
-  r = mainCtx([mainRow('가하늘', '1996-02-15', '01055556666', '새주소 5')], mem, [{ id, phone: '010-7777-8888', address: '새주소 5', birth: '1996-02-15' }], r.c.props);
+  r = mainCtx([mainRow('가하늘', '1996-07-07', '01055556666', '새주소 5')], mem, [{ id, phone: '010-7777-8888', address: '새주소 5', birth: '1996-07-07' }], r.c.props);
   r.c.updateAttendanceSheet();
   expect(r.ss.getSheetByName('메인').value(2, 4)).toBe("'01077778888");
 });
 
 test('메인 동기화: 앱에서 새가족 등록한 사람은 메인 맨 아래에 한 줄 추가(비고 "앱에서 등록"), 기존 교인은 안 붙여요', () => {
-  const { c, ss } = mainCtx([mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1')],
-    [{ id: 'm_19960215_가하늘', name: '가하늘' }, { id: 'm_20030405_신소망', name: '신소망', isNew: true, registeredAt: '2026-12-27', status: 'active' }, { id: 'm_20010101_오래된', name: '오래된' }],
+  const { c, ss } = mainCtx([mainRow('가하늘', '1996-07-07', '01011112222', '가짜시 1')],
+    [{ id: 'm_19960707_가하늘', name: '가하늘' }, { id: 'm_20030405_신소망', name: '신소망', isNew: true, registeredAt: '2026-12-27', status: 'active' }, { id: 'm_20010101_오래된', name: '오래된' }],
     [{ id: 'm_20030405_신소망', phone: '010-5555-6666', address: '가짜구 2', birth: '2003-04-05', memo: '친구 소개' }]);
   c.updateAttendanceSheet();
   const sh = ss.getSheetByName('메인');
@@ -722,13 +722,54 @@ test('메인 동기화: 앱에서 새가족 등록한 사람은 메인 맨 아�
 });
 
 test('메인 동기화: 메인 사진 칸의 셀 이미지는 앱 사진 주소로 (앱에서 올린 사진은 그대로)', () => {
-  const id = 'm_19960215_가하늘';
-  const ss = makeSpreadsheet(['메인'], { '메인': [MAIN_HEAD, mainRow('가하늘', '1996-02-15', '01011112222', '가짜시 1')] });
+  const id = 'm_19960707_가하늘';
+  const ss = makeSpreadsheet(['메인'], { '메인': [MAIN_HEAD, mainRow('가하늘', '1996-07-07', '01011112222', '가짜시 1')] });
   ss.getSheetByName('메인').getRange(2, 11).setValue({ getContentUrl: () => 'https://lh3.googleusercontent.com/fake-photo' });
-  const c = makeAppsScriptGlobals({ ss, groups: [], collections: { members: [{ id, name: '가하늘' }], contacts: [{ id, phone: '010-1111-2222', address: '가짜시 1', birth: '1996-02-15' }], welcome: [], photos: [{ id, data: 'data:image/jpeg;base64,AAAA' }] } });
+  const c = makeAppsScriptGlobals({ ss, groups: [], collections: { members: [{ id, name: '가하늘' }], contacts: [{ id, phone: '010-1111-2222', address: '가짜시 1', birth: '1996-07-07' }], welcome: [], photos: [{ id, data: 'data:image/jpeg;base64,AAAA' }] } });
   vm.createContext(c); vm.runInContext(code, c);
   c.updateAttendanceSheet();
   const f = writesOf(c).find(([p]) => p === 'photos/' + id)[1];
   expect(f.url).toEqual({ stringValue: 'https://lh3.googleusercontent.com/fake-photo' });
   expect(f.data).toEqual({ stringValue: 'data:image/jpeg;base64,AAAA' });
+});
+
+test('메인 동기화: 메인 이름이 "나동명01"처럼 생년 두 자리가 붙어 있어도 앱의 "나동명"(같은 생년월일)과 같은 사람', () => {
+  const id = 'm_20010202_나동명';
+  const { c } = mainCtx([mainRow('나동명01', '2001-02-02', '01011112222', '가짜시 1'), mainRow('나동명05', '2005-05-05', '01022223333', '가짜시 2')],
+    [{ id, name: '나동명', birthYear: 2001 }], [{ id, phone: '010-1111-2222', address: '가짜시 1', birth: '2001-02-02' }]);
+  c.updateAttendanceSheet();
+  const made = writesOf(c).filter(([p]) => p.startsWith('members/')).map(([p, f]) => [p, f.name.stringValue]);
+  expect(made).toEqual([['members/m_20050505_나동명', '나동명']]);              // 01은 이미 있는 사람, 05는 새로(이름은 '나동명')
+});
+
+test('중복 정리: 이름 뒤에 생년 두 자리가 붙은 교인은 원래 이름으로 합쳐요 (있으면 지우고, 없으면 원래 이름으로 만들고 지워요)', () => {
+  const members = [{ id: 'm_20010202_나동명', name: '나동명', birthYear: 2001 }, { id: 'm_20010202_나동명01', name: '나동명01', birthYear: 2001, status: 'active' },
+    { id: 'm_19920303_라새명92', name: '라새명92', birthYear: 1992, status: 'active' }, { id: 'm_20000101_정상', name: '정상', birthYear: 2000 }];
+  const contacts = [{ id: 'm_20010202_나동명', phone: '', address: '', birth: '2001-02-02' }, { id: 'm_20010202_나동명01', phone: '010-1111-2222', address: '가짜시 1', birth: '2001-02-02' },
+    { id: 'm_19920303_라새명92', phone: '010-3333-4444', address: '', birth: '1992-03-03' }];
+  const c = ctxFor({ props: {}, collections: { members, contacts } });
+  expect(c.mergeSuffixDuplicates()).toBe('합친 사람 2명 (새 이름으로 만든 사람 1명)');
+  const w = c.commits.flatMap(x => x.writes);
+  expect(w.filter(x => x.delete).map(x => x.delete.split('/documents/')[1])).toEqual(['members/m_20010202_나동명01', 'contacts/m_20010202_나동명01', 'members/m_19920303_라새명92', 'contacts/m_19920303_라새명92']);
+  const up = w.filter(x => x.update).map(x => [x.update.name.split('/documents/')[1], x.update.fields]);
+  expect(up.find(([p]) => p === 'members/m_19920303_라새명')[1].name).toEqual({ stringValue: '라새명' });
+  expect(up.find(([p]) => p === 'contacts/m_20010202_나동명')[1].phone).toEqual({ stringValue: '010-1111-2222' });   // 비어 있던 연락처만 채워요
+  expect(w.some(x => x.delete && x.delete.includes('정상'))).toBe(false);
+});
+
+test('중복 정리: 생년월일이 다르게 들어가 둘이 된 같은 사람(메인에는 한 명)은 목장에 연결된 쪽을 남기고 생년월일을 메인 값으로', () => {
+  const members = [{ id: 'm_20070404_마생일', name: '마생일', birthYear: 2007 }, { id: 'm_20070414_마생일', name: '마생일', birthYear: 2007 }];
+  const contacts = [{ id: 'm_20070404_마생일', phone: '010-1111-2222', address: '', birth: '2007-04-04' }, { id: 'm_20070414_마생일', phone: '010-1111-2222', address: '가짜시 1', birth: '2007-04-14' }];
+  const ss = makeSpreadsheet(['메인'], { '메인': [MAIN_HEAD, mainRow('마생일', '2007-04-14', '01011112222', '가짜시 1')] });
+  const c = makeAppsScriptGlobals({ ss, props: {}, groups: [{ id: 'g02', name: '은혜길', members: [{ name: '마생일', mid: 'm_20070404_마생일' }] }], collections: { members, contacts } });
+  vm.createContext(c); vm.runInContext(code, c);
+  c.mergeSuffixDuplicates();
+  const w = c.commits.flatMap(x => x.writes);
+  expect(w.filter(x => x.delete).map(x => x.delete.split('/documents/')[1])).toEqual(['members/m_20070414_마생일', 'contacts/m_20070414_마생일']);
+  const fix = w.find(x => x.update && x.update.name.endsWith('contacts/m_20070404_마생일')).update.fields;
+  expect([fix.birth, fix.address]).toEqual([{ stringValue: '2007-04-14' }, { stringValue: '가짜시 1' }]);
+  // 다음 동기화부터는 메인의 마생일(2007-04-14)이 이 사람과 같은 사람으로 맞춰져요 (새로 안 만들어요)
+  const r = mainCtx([mainRow('마생일', '2007-04-14', '01011112222', '가짜시 1')], [members[0]], [{ ...contacts[0], birth: '2007-04-14', address: '가짜시 1' }]);
+  r.c.updateAttendanceSheet();
+  expect(writesOf(r.c).filter(([p]) => p.startsWith('members/'))).toEqual([]);
 });

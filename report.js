@@ -16,9 +16,9 @@ function dupNameSet(members) {
   Object.keys(cnt).forEach(function (n) { if (cnt[n] > 1) out[n] = true; });
   return out;
 }
-// 보여 줄 이름: 동명이인이면 이름 뒤에 출생연도 두 자리 (예: 김가은05)
+// 보여 줄 이름: 동명이인이면 이름 뒤에 출생연도 두 자리 (예: 나동명05)
 function nameLabel(m, dups) { return dups && dups[m.name] && m.birthYear ? m.name + String(m.birthYear).slice(2) : m.name; }
-// 이름 → 교인 id: 교인 명단에 그 이름이 딱 한 명일 때만. 동명이인은 '김가은05'처럼 생년을 붙인 이름으로만 찾아요
+// 이름 → 교인 id: 교인 명단에 그 이름이 딱 한 명일 때만. 동명이인은 '나동명05'처럼 생년을 붙인 이름으로만 찾아요
 function uniqueNames(members) {
   var dups = dupNameSet(members), cnt = {}, id = {};
   (members || []).forEach(function (m) {

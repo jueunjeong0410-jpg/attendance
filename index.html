@@ -332,7 +332,7 @@ const memberText=ms=>(ms||[]).map(m=>m.name+(m.isNew?'*':'')).join('\n');
 /* 목장 명단의 이름 ↔ 교인 명단 연결. 같은 이름이 여럿(동명이인)이면 목자가 골라요 */
 const active=()=>members.filter(m=>(m.status||'active')!=='left');
 const dups=()=>dupNameSet(members);
-const L=m=>nameLabel(m,dups());   // 동명이인은 '김가은05'처럼 생년 두 자리를 붙여 보여요
+const L=m=>nameLabel(m,dups());   // 동명이인은 '나동명05'처럼 생년 두 자리를 붙여 보여요
 const candidates=name=>{const c=active().filter(m=>m.name===name);if(c.length)return c;
   const x=name.match(/^(.+?)(\d{2})$/);return x?active().filter(m=>m.name===x[1]&&String(m.birthYear||'').slice(2)===x[2]):[]};
 const mLabel=m=>[m.birthYear?String(m.birthYear).slice(2)+'년생':'',m.hint||''].filter(Boolean).join(' · ');
@@ -470,7 +470,7 @@ function renderCheck(){
       $('#links').querySelectorAll('[data-lk]').forEach(sel=>sel.onchange=()=>{linkSel[sel.dataset.lk]=sel.value})};
     $('#em').addEventListener('input',drawLinks);drawLinks();
     $('#eSave').onclick=async()=>{const name=$('#en').value.trim();if(!name)return toast('목장 이름을 적어 주세요');
-      // 연결된 동명이인은 명단 이름도 '김가은05'처럼 바꿔 저장해요(출석 기록·시트에도 그대로 남게)
+      // 연결된 동명이인은 명단 이름도 '나동명05'처럼 바꿔 저장해요(출석 기록·시트에도 그대로 남게)
       const roster=parseMembers($('#em').value).map(m=>{const mid=resolveMid(m.name,prevMid[m.name]);if(!mid)return m;const x=members.find(y=>y.id===mid);return {...m,name:x?L(x):m.name,mid}});
       try{await store.setGroup(g.id,{...g,year:gYear(g),name,leader:$('#el').value.trim(),members:roster,order:Number($('#eo').value)||g.order||99});editing=false;draft=null;toast('저장했어요');render()}catch(e){toast(errMsg(e))}};
     $('#eCancel').onclick=()=>{editing=false;renderCheck()};
@@ -576,7 +576,7 @@ function bdayGroups(month,contacts){const asg=yearAssign(),out={};
   const order=sorted().map(g=>g.name);
   return Object.keys(out).sort((a,b)=>(a===''?1:0)-(b===''?1:0)||(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99)||a.localeCompare(b,'ko'))
     .map(g=>({g,list:out[g].sort((x,y)=>x.day-y.day||x.m.name.localeCompare(y.m.name,'ko'))}))}
-const gLabel=n=>/목장$/.test(n)?n:n+' 목장';   // '정주은' → '정주은 목장', '가목장'은 그대로
+const gLabel=n=>/목장$/.test(n)?n:n+' 목장';   // '가목자' → '가목자 목장', '가목장'은 그대로
 async function drawBday(){const el=$('#bBody');if(!el)return;$('#bTitle').textContent=`${bMonth}월 생일자`;
   let c;try{c=await loadContacts()}catch(e){el.innerHTML=`<p>${esc(errMsg(e))}</p>`;return}
   if(!el.isConnected)return;

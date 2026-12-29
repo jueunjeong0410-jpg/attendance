@@ -46,6 +46,7 @@ function onOpen() {
     .addItem('알림 채널 만들기·확인 (목장 1~15번 + 새가족팀)', 'setupMokjaAlerts')
     .addItem('알림 채널 시험 보내기 (하나만)', 'testMokjaAlert')
     .addItem('다음 달 생일자 미리 보내기 (새가족팀 채널로만)', 'previewBirthdays')
+    .addItem('중복 교인 합치기 (이름 뒤 생년 두 자리)', 'mergeSuffixDuplicates')
     .addToUi();
 }
 
@@ -596,7 +597,7 @@ function importRoster() {
   return msg;
 }
 
-// 전화번호: 시트에는 맨 앞 0이 빠져 있어요(1040994643) → 010-4099-4643
+// 전화번호: 시트에는 맨 앞 0이 빠져 있어요(1012345678) → 010-1234-5678
 function formatPhone(v) {
   var d = String(v == null ? '' : v).replace(/[^0-9]/g, '');
   if (d.length === 10 && d.charAt(0) === '1') d = '0' + d;
@@ -716,6 +717,11 @@ function mainCols_(head) {
   return { name: name >= 0 ? name : 0, birth: f(['생년월일']), phone: f(['연락처', '전화번호']), addr: f(['주소']), reg: f(['등록일']),
     photo: f(['사진']), note: f(['비고', '메모']), width: head.length };
 }
+// 이름 뒤 두 자리가 생년 두 자리와 같으면 떼어 내요 (동명이인 표시용으로 붙인 숫자)
+function baseName_(name, birth) {
+  var m = String(name).match(/^(.*\D)(\d{2})$/);
+  return m && birth && String(birth).slice(2, 4) === m[2] ? m[1] : name;
+}
 function normAddr_(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
 // 순수 계산(테스트 대상): 무엇을 바꿀지 계획만 세워요
 function planMainSync(rows, members, contacts, base) {
@@ -726,10 +732,13 @@ function planMainSync(rows, members, contacts, base) {
   rows.slice(1).forEach(function (r, i) {
     var name = String(get(r, 'name') == null ? '' : get(r, 'name')).trim();
     if (!name || name === '이름') return;
-    var birth = ymd_(get(r, 'birth')), id = birth ? memberId(name, birth) : '';
+    var birth = ymd_(get(r, 'birth'));
+    name = baseName_(name, birth);                             // '나동명01'(생년 두 자리를 붙인 이름) → '나동명'
+    var id = birth ? memberId(name, birth) : '';
     if (!id || !byId[id]) {                                   // 생년월일이 없거나 다르게 적혔으면, 이름이 하나뿐일 때만 같은 사람
       var same = nameCnt[name] || [];
-      if (same.length === 1 && (!birth || !(contacts[same[0]] || {}).birth)) id = same[0];
+      var cb = (contacts[same[0]] || {}).birth;
+      if (same.length === 1 && (!birth || !cb || cb === birth)) id = same[0];
       else if (!id) id = 'm_' + name.replace(/[\/\s]+/g, '') + '_main';
     }
     if (plan.matched[id]) return;                              // 같은 사람이 두 줄이면 위의 줄만
@@ -826,6 +835,75 @@ function syncMain_(p, token, members) {
   }
   saveMainBase_(plan.base);
   return plan.creates.length > 0;
+}
+/* 한 번만 쓰는 정리: '나동명01'처럼 이름 뒤에 생년 두 자리가 붙은 채로 만들어진 교인을 원래 이름으로 합쳐요.
+ *   같은 사람(이름+생년월일)이 이미 있으면 → 붙은 쪽을 지우고(연락처는 원래 쪽이 비어 있을 때만 옮겨요)
+ *   없으면 → 원래 이름으로 새로 만들고 붙은 쪽을 지워요. 출석 기록은 건드리지 않아요. */
+function planSuffixMerge(members, contacts, mainRows, groups) {
+  var byId = {}, out = { creates: [], deletes: [], contactFix: [] };
+  members.forEach(function (m) { byId[m.id] = m; });
+  // 같은 이름이 앱에 둘인데 '메인'에는 한 명뿐이면 생년월일이 잘못 들어간 같은 사람: 목장 명단에 연결된 쪽(없으면 메인 생년월일 쪽)을 남기고
+  // 생년월일을 '메인' 값으로 고쳐요
+  if (mainRows && mainRows.length > 1) {
+    var mc = mainCols_(mainRows[0]), inMain = {}, refs = {};
+    mainRows.slice(1).forEach(function (r) {
+      var b = mc.birth >= 0 ? ymd_(r[mc.birth]) : '', n = baseName_(String(r[mc.name] || '').trim(), b);
+      if (n) (inMain[n] = inMain[n] || []).push(b);
+    });
+    (groups || []).forEach(function (g) { (g.members || []).forEach(function (x) { if (x.mid) refs[x.mid] = true; }); });
+    var byName = {};
+    members.forEach(function (m) { if ((m.status || 'active') !== 'left' && !/\d{2}$/.test(m.name)) (byName[m.name] = byName[m.name] || []).push(m); });
+    Object.keys(byName).forEach(function (n) {
+      var list = byName[n], mb = inMain[n];
+      if (list.length !== 2 || !mb || mb.length !== 1 || !mb[0]) return;
+      var keep = list.filter(function (m) { return refs[m.id]; })[0] || list.filter(function (m) { return (contacts[m.id] || {}).birth === mb[0]; })[0];
+      if (!keep) return;
+      var drop = list[0] === keep ? list[1] : list[0], kc = contacts[keep.id] || {}, dc = contacts[drop.id] || {};
+      out.contactFix.push({ id: keep.id, contact: { phone: kc.phone || dc.phone || '', address: kc.address || dc.address || '', birth: mb[0], memo: kc.memo || dc.memo || '' } });
+      out.deletes.push(drop.id);
+    });
+  }
+  members.forEach(function (m) {
+    var c = contacts[m.id] || {}, birth = c.birth || '';
+    var base = baseName_(m.name, birth || (m.birthYear ? String(m.birthYear) + '-01-01' : ''));
+    if (base === m.name || !birth) return;
+    var baseId = memberId(base, birth);
+    if (baseId === m.id) return;
+    if (byId[baseId]) {
+      var bc = contacts[baseId] || {};
+      if ((!bc.phone && c.phone) || (!bc.address && c.address))
+        out.contactFix.push({ id: baseId, contact: { phone: bc.phone || c.phone || '', address: bc.address || c.address || '', birth: bc.birth || birth, memo: bc.memo || c.memo || '' } });
+    } else {
+      var nm = {}; Object.keys(m).forEach(function (k) { if (k !== 'id') nm[k] = m[k]; }); nm.name = base;
+      out.creates.push({ id: baseId, member: nm, contact: { phone: c.phone || '', address: c.address || '', birth: birth, memo: c.memo || '' } });
+    }
+    out.deletes.push(m.id);
+  });
+  return out;
+}
+function mergeSuffixDuplicates() {
+  var p = props_(), auth = auth_(p);
+  if (!auth.admin) throw new Error('스크립트 주인의 구글 로그인으로만 할 수 있어요.');
+  var contacts = {};
+  listDocs_(p, auth, 'contacts').forEach(function (c) { contacts[c.id] = c; });
+  var sh = SpreadsheetApp.getActive().getSheetByName(MAIN_SHEET);
+  var plan = planSuffixMerge(listDocs_(p, auth, 'members'), contacts, sh ? sh.getDataRange().getValues() : null, listDocs_(p, auth, 'groups'));
+  var base = 'projects/' + p.FIREBASE_PROJECT_ID + '/databases/(default)/documents/', writes = [];
+  plan.creates.forEach(function (x) {
+    writes.push({ update: { name: base + 'members/' + x.id, fields: toFields_(x.member) }, currentDocument: { exists: false } });
+    writes.push({ update: { name: base + 'contacts/' + x.id, fields: toFields_(x.contact) } });
+  });
+  plan.contactFix.forEach(function (x) { writes.push({ update: { name: base + 'contacts/' + x.id, fields: toFields_(x.contact) } }); });
+  plan.deletes.forEach(function (id) { writes.push({ delete: base + 'members/' + id }); writes.push({ delete: base + 'contacts/' + id }); });
+  if (writes.length) {
+    var res = UrlFetchApp.fetch(docsUrl_(p).replace(/\/documents$/, '/documents:commit'), {
+      method: 'post', contentType: 'application/json', headers: auth.headers, muteHttpExceptions: true, payload: JSON.stringify({ writes: writes })
+    });
+    if (res.getResponseCode() !== 200) throw new Error('정리 실패 (코드 ' + res.getResponseCode() + ')');
+  }
+  var msg = '합친 사람 ' + plan.deletes.length + '명 (새 이름으로 만든 사람 ' + plan.creates.length + '명)';
+  try { SpreadsheetApp.getActive().toast(msg, '교인 정리'); } catch (e) {}
+  return msg;
 }
 function byIdExists_(members, id) { return members.some(function (m) { return m.id === id; }); }
 
@@ -1247,7 +1325,7 @@ function importCheckbus() {
   Object.keys(idByNo).forEach(function (no) { if (!have[idByNo[no]]) delete idByNo[no]; });
   var res = checkbusToWelcome(rows, rows[0][0], idByNo, uniqueNames(members));
   var dups = dupNameSet(members), labelById = {};
-  members.forEach(function (m) { labelById[m.id] = nameLabel(m, dups); });   // 동명이인은 '김가은05'로 저장
+  members.forEach(function (m) { labelById[m.id] = nameLabel(m, dups); });   // 동명이인은 '나동명05'로 저장
   var existing = {};
   listDocs_(p, auth, 'welcome').forEach(function (w) { existing[w.id] = w; });
   var base = 'projects/' + p.FIREBASE_PROJECT_ID + '/databases/(default)/documents/', writes = [], total = 0, now = new Date().toISOString();
