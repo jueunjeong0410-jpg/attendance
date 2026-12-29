@@ -45,6 +45,7 @@ function onOpen() {
     .addItem('알림 채널 시험 보내기 (하나만)', 'testMokjaAlert')
     .addItem('다음 달 생일자 미리 보내기 (새가족팀 채널로만)', 'previewBirthdays')
     .addItem('중복 교인 합치기 (이름 뒤 생년 두 자리)', 'mergeSuffixDuplicates')
+    .addItem('메인에서 지운 교인을 앱에서도 지우기', 'cleanupNotInMain')
     .addToUi();
 }
 
@@ -87,8 +88,10 @@ function updateAttendanceSheet() {
     ss.setActiveSheet(nf); ss.moveActiveSheet(base + 2); front = base + 2;
     syncNotifyConfig_(p, token);   // 새가족 알림은 앱(새가족팀 휴대폰)이 보내요. 채널 이름만 Firebase에 넣어 둬요
     // 교적부(연락처 포함)·연도별 소속: 앱에서 고친 내용이 그대로 따라와요(시트는 보기용, 직접 고친 건 덮어써져요)
+    try { if (linkGroupMembers_(p, token, groups, members, thisYear)) groups = listDocs_(p, token, 'groups'); } catch (e) { console.error('목장 명단 연결 실패: ' + e); }
     var notes = {};
     listDocs_(p, token, 'notes').forEach(function (n) { notes[n.id] = n; });
+    try { writeMilSheet_(members, notes, groups, thisYear); } catch (e) { console.error('군청년&결혼 탭 실패: ' + e); }
     writeTable_(BOOK_SHEET, '청년부 교적부', ROSTER_HEAD(thisYear), buildRosterRows(members, contacts, groups, thisYear, notes));
     var hist = buildHistoryTable(members, groups);
     writeTable_(HISTORY_SHEET, '연도별 목장 소속', hist.head, hist.rows);
@@ -687,7 +690,9 @@ function rosterToDocs(rows) {
 function toValue_(v) {
   if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   if (typeof v === 'boolean') return { booleanValue: v };
-  return { stringValue: String(v) };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toValue_) } };            // 목장 명단(목원 목록)
+  if (v && typeof v === 'object') return { mapValue: { fields: toFields_(v) } };
+  return { stringValue: String(v == null ? '' : v) };
 }
 function toFields_(o) {
   var f = {};
@@ -705,7 +710,7 @@ function yearAssignMap(members, groups, y) {
   groups.filter(function (g) { return groupYear(g) === y; })
     .sort(function (a, b) { return (a.order == null ? 99 : a.order) - (b.order == null ? 99 : b.order); })
     .forEach(function (g) {
-      (g.members || []).forEach(function (x) { var id = x.mid || uniq[x.name]; if (id && !map[id]) map[id] = g.name; });
+      (g.members || []).forEach(function (x) { var id = rosterMid(x, uniq); if (id && !map[id]) map[id] = g.name; });
       var lid = g.leader && uniq[g.leader];
       if (lid && !map[lid]) map[lid] = g.name + '(목자)';
     });
@@ -715,7 +720,7 @@ function yearAssignMap(members, groups, y) {
 function buildRosterRows(members, contacts, groups, y, notes) {
   notes = notes || {};
   var asg = yearAssignMap(members, groups, y), dups = dupNameSet(members), order = { active: 0, 'break': 1, left: 2 };
-  return members.slice().sort(function (a, b) {
+  return members.filter(function (m) { return (m.status || 'active') !== 'left'; }).sort(function (a, b) {
     return (order[a.status || 'active'] - order[b.status || 'active']) || String(a.name).localeCompare(String(b.name), 'ko') || (a.birthYear || 0) - (b.birthYear || 0);
   }).map(function (m) {
     var c = contacts[m.id] || {}, st = m.status || 'active';
@@ -730,7 +735,7 @@ function buildHistoryTable(members, groups) {
   groups.forEach(function (g) { years[groupYear(g)] = true; });
   years = Object.keys(years).map(Number).sort();
   var maps = years.map(function (y) { return yearAssignMap(members, groups, y); }), dups = dupNameSet(members);
-  var rows = members.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko') || (a.birthYear || 0) - (b.birthYear || 0); })
+  var rows = members.filter(function (m) { return (m.status || 'active') !== 'left'; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko') || (a.birthYear || 0) - (b.birthYear || 0); })
     .map(function (m) { return [nameLabel(m, dups), STATUS_KO[m.status || 'active'] || ''].concat(maps.map(function (mp) { return mp[m.id] || ''; })); });
   return { head: ['이름', '상태'].concat(years.map(String)), rows: rows };
 }
@@ -764,7 +769,7 @@ function mainCols_(head) {
   var f = function (names) { for (var i = 0; i < names.length; i++) { var k = head.indexOf(names[i]); if (k >= 0) return k; } return -1; };
   var name = f(['이름', '성명']);
   return { name: name >= 0 ? name : 0, birth: f(['생년월일']), phone: f(['연락처', '전화번호']), addr: f(['주소']), reg: f(['등록일']),
-    photo: f(['사진']), note: f(['비고', '메모']), width: head.length };
+    photo: f(['사진']), note: f(['비고', '메모']), gender: f(['성별']), status: f(['상태']), width: head.length };
 }
 // 이름 뒤 두 자리가 생년 두 자리와 같으면 떼어 내요 (동명이인 표시용으로 붙인 숫자)
 function baseName_(name, birth) {
@@ -773,9 +778,14 @@ function baseName_(name, birth) {
 }
 function normAddr_(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
 // 순수 계산(테스트 대상): 무엇을 바꿀지 계획만 세워요
+// '메인' 상태 칸 글자 → 앱 상태 (모르는 글자·빈칸은 '')
+function statusFromKo_(v) {
+  var t = String(v == null ? '' : v).replace(/\s/g, '');
+  return t === '재적' ? 'active' : /^(장기결석|장기결석자|휴원|휴원생)$/.test(t) ? 'break' : /^(퇴원|퇴원생)$/.test(t) ? 'left' : '';
+}
 function planMainSync(rows, members, contacts, base) {
   base = base || {};
-  var c = mainCols_(rows[0] || []), byId = {}, nameCnt = {}, plan = { creates: [], contacts: [], cells: [], appends: [], base: {}, matched: {} };
+  var c = mainCols_(rows[0] || []), byId = {}, nameCnt = {}, plan = { creates: [], contacts: [], cells: [], appends: [], base: {}, matched: {}, memberFields: [], retire: [] };
   members.forEach(function (m) { byId[m.id] = m; if ((m.status || 'active') !== 'left') nameCnt[m.name] = (nameCnt[m.name] || []).concat([m.id]); });
   var get = function (r, k) { return c[k] < 0 ? '' : r[c[k]]; };
   rows.slice(1).forEach(function (r, i) {
@@ -793,13 +803,29 @@ function planMainSync(rows, members, contacts, base) {
     if (plan.matched[id]) return;                              // 같은 사람이 두 줄이면 위의 줄만
     plan.matched[id] = { row: i + 2 };
     var sp = formatPhone(get(r, 'phone')), sa = normAddr_(get(r, 'addr'));
+    var sg = normGender(get(r, 'gender')), sst = c.status >= 0 ? statusFromKo_(get(r, 'status')) : '';
     if (!byId[id]) {
-      var mem = { name: name, status: 'active', hint: '', registeredAt: ymd_(get(r, 'reg')) };
+      if (sst === 'left') return;                                // 퇴원이라고 적힌 새 사람은 만들지 않아요
+      var mem = { name: name, status: sst || 'active', hint: '', registeredAt: ymd_(get(r, 'reg')) };
       if (birth) mem.birthYear = Number(birth.slice(0, 4));
+      if (sg) mem.gender = sg;
       plan.creates.push({ id: id, member: mem, contact: { phone: sp, address: sa, birth: birth, memo: '' } });
-      plan.base[id] = { phone: sp, address: sa };
+      plan.base[id] = { phone: sp, address: sa, status: mem.status };
+      if (c.status >= 0 && !sst) plan.cells.push({ row: i + 2, col: c.status + 1, value: STATUS_KO[mem.status] });
       return;
     }
+    // 성별: 메인 → 앱 (앱에서는 바꾸지 않아요)
+    var mf = {};
+    if (sg && sg !== (byId[id].gender || '')) mf.gender = sg;
+    // 상태: 연락처처럼 지난번 맞춘 값과 비교 (시트에서 바뀜 → 시트, 앱에서만 바뀜 → 앱 값을 시트에 적어요)
+    var ast = byId[id].status || 'active', bst = base[id] && base[id].status, fst = ast;
+    if (c.status >= 0) {
+      if (sst && (!bst || sst !== bst)) fst = sst;
+      if (STATUS_KO[fst] !== String(get(r, 'status') == null ? '' : get(r, 'status')).trim()) plan.cells.push({ row: i + 2, col: c.status + 1, value: STATUS_KO[fst] });
+      if (fst !== ast) mf.status = fst;
+    }
+    if (Object.keys(mf).length) plan.memberFields.push({ id: id, fields: mf });
+    if (fst === 'left') plan.retire.push({ id: id, row: i + 2 });   // 퇴원 → '퇴원생' 탭으로 옮겨요
     var ac = contacts[id] || {}, ap = formatPhone(ac.phone), aa = normAddr_(ac.address), b = base[id];
     var fp = ap, fa = aa;
     var pick = function (sv, av, bv, col, set) {
@@ -811,7 +837,7 @@ function planMainSync(rows, members, contacts, base) {
     fp = pick(sp, ap, b && b.phone, c.phone, function (v) { return "'" + v.replace(/-/g, ''); });   // ' 붙여서 글자로(앞의 0 유지)
     fa = pick(sa, aa, b && b.address, c.addr, function (v) { return v; });
     if (fp !== ap || fa !== aa || (birth && !ac.birth)) plan.contacts.push({ id: id, contact: { phone: fp, address: fa, birth: ac.birth || birth, memo: ac.memo || '' } });
-    plan.base[id] = { phone: fp, address: fa };
+    plan.base[id] = { phone: fp, address: fa, status: fst };
   });
   // 앱에서 새가족으로 등록했는데 메인에 없는 사람 → 메인에 한 줄
   members.forEach(function (m) {
@@ -823,8 +849,10 @@ function planMainSync(rows, members, contacts, base) {
     if (c.addr >= 0) line[c.addr] = ac.address || '';
     if (c.reg >= 0) line[c.reg] = m.registeredAt || '';
     if (c.note >= 0) line[c.note] = '앱에서 등록' + (ac.memo ? ' · ' + ac.memo : '');
+    if (c.status >= 0) line[c.status] = STATUS_KO[m.status || 'active'];
+    if (c.gender >= 0 && m.gender) line[c.gender] = m.gender;
     plan.appends.push({ id: m.id, line: line });
-    plan.base[m.id] = { phone: formatPhone(ac.phone), address: normAddr_(ac.address) };
+    plan.base[m.id] = { phone: formatPhone(ac.phone), address: normAddr_(ac.address), status: m.status || 'active' };
   });
   return plan;
 }
@@ -853,6 +881,9 @@ function syncMain_(p, token, members) {
     writes.push({ update: { name: docBase + 'contacts/' + x.id, fields: toFields_(x.contact) } });
   });
   plan.contacts.forEach(function (x) { writes.push({ update: { name: docBase + 'contacts/' + x.id, fields: toFields_(x.contact) } }); });
+  plan.memberFields.forEach(function (x) {   // 성별·상태만 바꿔요(다른 칸은 그대로)
+    writes.push({ update: { name: docBase + 'members/' + x.id, fields: toFields_(x.fields) }, updateMask: { fieldPaths: Object.keys(x.fields) }, currentDocument: { exists: true } });
+  });
   // 사진: 메인 '사진' 칸 → 앱 (셀 이미지면 이미지 주소, 글자면 링크)
   var c = mainCols_(rows[0]);
   if (c.photo >= 0) {
@@ -882,9 +913,24 @@ function syncMain_(p, token, members) {
     var start = rows.length + 1;
     plan.appends.forEach(function (a, k) { sh.getRange(start + k, 1, 1, a.line.length).setValues([a.line]); });
   }
+  if (plan.retire.length) retireMainRows_(sh, plan.retire);   // 줄을 지우면 아래 줄 번호가 바뀌어서 맨 마지막에
   saveMainBase_(plan.base);
   return plan.creates.length > 0;
 }
+// 퇴원한 사람: '메인'의 그 줄을 '퇴원생' 탭 맨 아래에 그대로 옮기고(맨 앞 칸에 옮긴 날), 메인에서는 지워요
+var RETIRED_SHEET = '퇴원생';
+function retireMainRows_(sh, list) {
+  var ss = SpreadsheetApp.getActive(), arc = ss.getSheetByName(RETIRED_SHEET), w = sh.getLastColumn();
+  var head = sh.getRange(1, 1, 1, w).getValues()[0];
+  if (!arc) { arc = ss.insertSheet(RETIRED_SHEET, ss.getSheets().length); arc.getRange(1, 1, 1, w + 1).setValues([['퇴원 처리일'].concat(head)]).setFontWeight('bold'); arc.setFrozenRows(1); }
+  var day = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  list.slice().sort(function (a, b) { return a.row - b.row; }).forEach(function (x) {
+    var vals = sh.getRange(x.row, 1, 1, w).getValues()[0];
+    arc.getRange(arc.getLastRow() + 1, 1, 1, w + 1).setValues([[day].concat(vals)]);
+  });
+  list.slice().sort(function (a, b) { return b.row - a.row; }).forEach(function (x) { sh.deleteRow(x.row); });
+}
+
 /* 한 번만 쓰는 정리: '나동명01'처럼 이름 뒤에 생년 두 자리가 붙은 채로 만들어진 교인을 원래 이름으로 합쳐요.
  *   같은 사람(이름+생년월일)이 이미 있으면 → 붙은 쪽을 지우고(연락처는 원래 쪽이 비어 있을 때만 옮겨요)
  *   없으면 → 원래 이름으로 새로 만들고 붙은 쪽을 지워요. 출석 기록은 건드리지 않아요. */
@@ -955,6 +1001,142 @@ function mergeSuffixDuplicates() {
   return msg;
 }
 function byIdExists_(members, id) { return members.some(function (m) { return m.id === id; }); }
+
+/* ---------- '메인'에서 지운 교인 → 앱에서도 지우기 ----------
+ * '메인'이 기준이라, 메인에서 줄을 지운 사람(앱에서 새가족 등록한 사람·퇴원생은 빼고)을 앱에서도 지워요.
+ * 교인·연락처·사진·목원 정보를 지우고, 올해·다음 해 목장 명단에서도 빼요. 지난 출석 기록의 이름은 그대로 남아요.
+ * 지우기 전에 이름과 인원수를 보여 주고 '예'를 눌러야 지워요. */
+function planMainCleanup(rows, members, groups, thisYear) {
+  var matched = planMainSync(rows, members, {}, {}).matched, out = { deletes: [], groupFix: [] };
+  members.forEach(function (m) {
+    if (matched[m.id] || m.isNew || (m.status || 'active') === 'left') return;
+    out.deletes.push(m);
+  });
+  var gone = {};
+  out.deletes.forEach(function (m) { gone[m.id] = true; });
+  var uniq = uniqueNames(members);
+  (groups || []).forEach(function (g) {
+    if (groupYear(g) < thisYear) return;   // 지난 연도 목장은 그때 기록 그대로
+    var keep = (g.members || []).filter(function (x) { return !gone[rosterMid(x, uniq)]; });
+    if (keep.length !== (g.members || []).length) out.groupFix.push({ id: g.id, members: keep });
+  });
+  return out;
+}
+function cleanupNotInMain() {
+  var p = props_(), auth = auth_(p);
+  if (!auth.admin) throw new Error('스크립트 주인의 구글 로그인으로만 할 수 있어요.');
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(MAIN_SHEET);
+  if (!sh) throw new Error("'" + MAIN_SHEET + "' 탭이 없어요.");
+  var members = listDocs_(p, auth, 'members'), groups = listDocs_(p, auth, 'groups');
+  var thisYear = Number(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy'));
+  var plan = planMainCleanup(sh.getDataRange().getValues(), members, groups, thisYear);
+  var ui = SpreadsheetApp.getUi(), dups = dupNameSet(members);
+  if (!plan.deletes.length) { ui.alert('앱에만 있는 교인이 없어요.'); return '0명'; }
+  var names = plan.deletes.map(function (m) { return nameLabel(m, dups); }).join(', ');
+  var ok = ui.alert('메인에 없는 교인 ' + plan.deletes.length + '명을 앱에서 지울까요?',
+    names + '\n\n연락처·주소·사진·목원 정보까지 지워지고 되돌릴 수 없어요. 지난 출석 기록의 이름은 남아요.', ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return '취소';
+  var base = 'projects/' + p.FIREBASE_PROJECT_ID + '/databases/(default)/documents/', writes = [];
+  plan.deletes.forEach(function (m) { ['members', 'contacts', 'photos', 'notes'].forEach(function (col) { writes.push({ delete: base + col + '/' + m.id }); }); });
+  plan.groupFix.forEach(function (g) {
+    writes.push({ update: { name: base + 'groups/' + g.id, fields: toFields_({ members: g.members }) }, updateMask: { fieldPaths: ['members'] }, currentDocument: { exists: true } });
+  });
+  for (var i = 0; i < writes.length; i += 400) {
+    var res = UrlFetchApp.fetch(docsUrl_(p).replace(/\/documents$/, '/documents:commit'), {
+      method: 'post', contentType: 'application/json', headers: auth.headers, muteHttpExceptions: true, payload: JSON.stringify({ writes: writes.slice(i, i + 400) }) });
+    if (res.getResponseCode() !== 200) throw new Error('지우기 실패 (코드 ' + res.getResponseCode() + ')');
+  }
+  var msg = plan.deletes.length + '명을 지웠어요.';
+  try { ss.toast(msg, '교인 정리'); } catch (e) {}
+  updateAttendanceSheet();
+  return msg;
+}
+
+/* ---------- 목장 명단 이름 → 교인 자동 연결 ----------
+ * 목자가 적은 이름이 교인과 연결 안 돼 있으면(목원 정보를 못 적어요) 스크립트가 찾아서 연결해요.
+ *   '나하늘(군)'처럼 괄호 메모가 붙어도 같은 사람, 같은 이름이 둘이면 'YY년 목장배치' 탭에서 그 목장에 적힌
+ *   '나동명05'처럼 생년 두 자리가 붙은 이름으로 누구인지 찾아요. 연결만 하고 이름·순서는 그대로 둬요. */
+function placementLabels(rows) {   // 'YY년 목장배치' 표 → 목자 이름 → [이름…]
+  var head = (rows[0] || []).map(function (h) { return String(h == null ? '' : h).replace(/\s/g, ''); });
+  var gc = head.indexOf('목장'), nc = head.indexOf('이름'), out = {}, cur = '';
+  if (gc < 0 || nc < 0) return out;
+  rows.slice(1).forEach(function (r) {
+    var g = String(r[gc] == null ? '' : r[gc]).split('\n')[0].trim();
+    if (g) cur = g;
+    var n = String(r[nc] == null ? '' : r[nc]).trim();
+    if (cur && n) (out[cur] = out[cur] || []).push(n);
+  });
+  return out;
+}
+function planGroupLinks(groups, members, year, placement) {
+  var uniq = uniqueNames(members), out = [];
+  groups.filter(function (g) { return groupYear(g) === year; }).forEach(function (g) {
+    var changed = false;
+    var ms = (g.members || []).map(function (x) {
+      if (x.mid) return x;
+      var id = rosterMid(x, uniq), n = cleanName(x.name);
+      if (!id && placement) {
+        var labels = (placement[cleanName(g.leader)] || placement[g.name] || []).filter(function (l) { return l.replace(/\d{2}$/, '') === n && l !== n; });
+        if (labels.length === 1) id = uniq[labels[0]] || '';
+      }
+      if (!id) return x;
+      changed = true;
+      var y = {}; Object.keys(x).forEach(function (k) { y[k] = x[k]; }); y.mid = id;
+      return y;
+    });
+    if (changed) out.push({ id: g.id, members: ms });
+  });
+  return out;
+}
+function linkGroupMembers_(p, token, groups, members, year) {
+  var ss = SpreadsheetApp.getActive(), yy = String(year).slice(2), placement = null;
+  ss.getSheets().forEach(function (sh) { if (!placement && new RegExp('^' + yy + '년\\s*목장배치').test(sh.getName())) placement = placementLabels(sh.getDataRange().getValues()); });
+  var plan = planGroupLinks(groups, members, year, placement);
+  if (!plan.length) return 0;
+  var base = 'projects/' + p.FIREBASE_PROJECT_ID + '/databases/(default)/documents/';
+  var writes = plan.map(function (g) { return { update: { name: base + 'groups/' + g.id, fields: toFields_({ members: g.members }) }, updateMask: { fieldPaths: ['members'] }, currentDocument: { exists: true } }; });
+  var res = UrlFetchApp.fetch(docsUrl_(p).replace(/\/documents$/, '/documents:commit'), {
+    method: 'post', contentType: 'application/json', headers: token.headers, muteHttpExceptions: true, payload: JSON.stringify({ writes: writes }) });
+  if (res.getResponseCode() !== 200) throw new Error('목장 명단 연결 실패 (코드 ' + res.getResponseCode() + ')');
+  return plan.length;
+}
+
+/* ---------- '군청년&결혼' 탭: 목원 정보의 군입대·제대·결혼 날짜를 월별로 ----------
+ * 직접 적어 둔 A~F열은 그대로 두고, H열부터 '앱 기록'을 월별로 다시 그려요. */
+var MIL_SHEET = '군청년&결혼', MIL_COL = 8;   // H열
+function buildMilRows(members, notes, groups, y) {
+  var asg = yearAssignMap(members, groups, y), dups = dupNameSet(members), byId = {}, ev = [];
+  members.forEach(function (m) { byId[m.id] = m; });
+  Object.keys(notes || {}).forEach(function (id) {
+    var m = byId[id], n = notes[id];
+    if (!m || (m.status || 'active') === 'left' || !n) return;
+    [['enlist', '군입대'], ['discharge', '제대'], ['married', '결혼']].forEach(function (k) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(n[k[0]] || '')) ev.push({ d: n[k[0]], kind: k[1], name: nameLabel(m, dups), g: asg[m.id] || '미배정' });
+    });
+  });
+  ev.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : String(a.name).localeCompare(String(b.name), 'ko'); });
+  var rows = [], last = '';
+  ev.forEach(function (e) {
+    var ym = e.d.slice(0, 4) + '년 ' + Number(e.d.slice(5, 7)) + '월';
+    if (ym !== last) { rows.push([ym, '', '', '', '']); last = ym; }
+    rows.push(['', e.d, e.kind, e.name, e.g]);
+  });
+  return rows;
+}
+function writeMilSheet_(members, notes, groups, y) {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(MIL_SHEET);
+  if (!sh) return null;   // 탭이 있을 때만 채워요
+  var rows = buildMilRows(members, notes, groups, y), w = 5;
+  if (sh.getMaxColumns() < MIL_COL + w - 1) sh.insertColumnsAfter(sh.getMaxColumns(), MIL_COL + w - 1 - sh.getMaxColumns());
+  var n = Math.max(sh.getLastRow(), rows.length + 2);
+  sh.getRange(1, MIL_COL, n, w).clearContent().clearFormat();
+  var v = [['앱 기록 · 월별 (목원 정보에 저장한 날짜)', '', '', '', ''], ['월', '날짜', '구분', '이름', y + ' 목장']].concat(rows.length ? rows : [['아직 저장한 날짜가 없어요', '', '', '', '']]);
+  sh.getRange(1, MIL_COL, v.length, w).setNumberFormat('@').setValues(v);
+  sh.getRange(1, MIL_COL).setFontWeight('bold');
+  sh.getRange(2, MIL_COL, 1, w).setFontWeight('bold').setBackground('#1f5c3f').setFontColor('#ffffff');
+  v.forEach(function (r, i) { if (i >= 2 && r[0]) sh.getRange(i + 1, MIL_COL, 1, w).setFontWeight('bold').setBackground('#cfe6d6'); });
+  return sh;
+}
 
 /* ---------- 새가족 탭 ---------- */
 var NEWCOMER_SHEET = '새가족';
