@@ -752,6 +752,25 @@ test('메인 동기화: 메인 사진 칸의 그림을 원래 크기로 내려�
   expect(c2.props.PHOTO_REFRESH).toBeUndefined();
 });
 
+test('읽기 한도 아끼기(보안): 사진 목록은 하루 한 번만 읽고, 연락처는 한 번 업데이트에 한 번만 읽어요. 다 못 받았거나 "다시 불러오기"면 바로', () => {
+  const a = 'm_20010101_나사진';
+  const ss = makeSpreadsheet(['메인'], { '메인': [MAIN_HEAD, mainRow('나사진', '2001-01-01', '', '')] });
+  ss.getSheetByName('메인').getRange(2, 11).setValue({ getContentUrl: () => 'https://docs.google.com/sheets-images/fake-photo-2' });
+  const coll = { members: [{ id: a, name: '나사진' }], contacts: [{ id: a, birth: '2001-01-01' }], welcome: [], photos: [] };
+  const run = (props) => { const c = makeAppsScriptGlobals({ ss, groups: [], collections: coll, props }); vm.createContext(c); vm.runInContext(code, c); c.updateAttendanceSheet(); return c; };
+  const reads = (c, col) => c.calls.filter(x => x.url.includes('/documents/' + col + '?')).length;
+  const c1 = run({});
+  expect(reads(c1, 'photos')).toBe(1);
+  expect(reads(c1, 'contacts')).toBe(1);                         // 예전엔 메인 동기화·교적부에서 두 번 읽었어요
+  expect(c1.props.PHOTO_SYNC_AT).toBeTruthy();
+  const c2 = run(c1.props);                                      // 바로 다음 업데이트
+  expect(reads(c2, 'photos')).toBe(0);
+  c2.props.PHOTO_SYNC_AT = String(Number(c2.props.PHOTO_SYNC_AT) - 21 * 3600000);   // 21시간 지남
+  expect(reads(run(c2.props), 'photos')).toBe(1);
+  const p4 = { ...c2.props, PHOTO_SYNC_AT: String(Date.now()), PHOTO_PENDING: '1' };   // 지난번에 다 못 받음
+  expect(reads(run(p4), 'photos')).toBe(1);
+});
+
 test('메인 동기화: 메인 이름이 "나동명01"처럼 생년 두 자리가 붙어 있어도 앱의 "나동명"(같은 생년월일)과 같은 사람', () => {
   const id = 'm_20010202_나동명';
   const { c } = mainCtx([mainRow('나동명01', '2001-02-02', '01011112222', '가짜시 1'), mainRow('나동명05', '2005-05-05', '01022223333', '가짜시 2')],

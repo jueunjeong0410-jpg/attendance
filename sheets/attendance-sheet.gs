@@ -67,10 +67,10 @@ function updateAttendanceSheet() {
   var welcomes = listDocs_(p, token, 'welcome');
   var members = listDocs_(p, token, 'members');
   var thisYear = Number(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy'));
-  var ss = SpreadsheetApp.getActive();
+  var ss = SpreadsheetApp.getActive(), ctx = {};   // ctx: 메인 동기화에서 읽은 연락처를 다시 읽지 않게(읽기 한도 아끼기)
   // '메인'(전체 청년부 교적부)이 기준: 메인의 새 사람 → 앱, 연락처·주소 양쪽 맞추기, 앱 새가족 등록 → 메인, 사진
   if (token.admin && ss.getSheetByName(MAIN_SHEET)) {
-    try { if (syncMain_(p, token, members)) members = listDocs_(p, token, 'members'); } catch (e) { console.error('메인 동기화 실패: ' + e); }
+    try { if (syncMain_(p, token, members, ctx)) members = listDocs_(p, token, 'members'); } catch (e) { console.error('메인 동기화 실패: ' + e); }
   }
   // 예전 '출석현황' 시트가 있으면 지우지 않고 올해 시트 이름으로 바꿔 써요
   var old = ss.getSheetByName(SHEET_NAME);
@@ -83,8 +83,8 @@ function updateAttendanceSheet() {
   ss.setActiveSheet(qs); ss.moveActiveSheet(base + 1);
   var front = base + 1;
   if (token.admin) {   // 연락처(전화·주소)는 스크립트 주인의 구글 로그인으로만 읽을 수 있어요
-    var contacts = {};
-    listDocs_(p, token, 'contacts').forEach(function (c) { contacts[c.id] = c; });
+    var contacts = ctx.contacts;
+    if (!contacts) { contacts = {}; listDocs_(p, token, 'contacts').forEach(function (c) { contacts[c.id] = c; }); }
     var nf = writeNewcomerSheet_(buildNewcomerRows(members, contacts, records, welcomes));
     ss.setActiveSheet(nf); ss.moveActiveSheet(base + 2); front = base + 2;
     syncNotifyConfig_(p, token);   // 새가족 알림은 앱(새가족팀 휴대폰)이 보내요. 채널 이름만 Firebase에 넣어 둬요
@@ -289,9 +289,56 @@ function yearsToWrite(records, thisYear) {
  * 신호에는 데이터가 전혀 없고, 시트는 언제나 Firebase에서 직접 읽어 와요.
  * 그래서 누가 이 주소를 알아도 할 수 있는 일은 '시트 새로고침'뿐이에요.
  * 여러 목장이 동시에 제출해도 한 번에 하나씩 차례로 처리해요(잠금).
+ * 보안: 이 주소는 공개돼 있어서 누가 신호를 마구 보내면 Firebase 무료 읽기 한도(하루 5만 번)를 다 써서
+ *   앱이 멈출 수 있어요. 그래서 ① 신호로 하는 업데이트는 2분에 한 번까지 ② 하루 12번까지만 해요.
+ *   2분 안에 또 온 신호는 버리지 않고 '밀린 업데이트'로 표시해 두었다가 2분 뒤에 한 번에 해요.
+ *   하루 한도를 넘으면 1시간마다 하는 자동 업데이트가 나머지를 맡아요.
+ *   주소만 열어 보는 것(GET)은 아무 일도 하지 않아요.
  */
-function doPost(e) { return runUpdateSafely_(); }
-function doGet(e) { return runUpdateSafely_(); }
+var SIGNAL_GAP_MS = 120000;   // 신호 업데이트 사이 최소 간격(2분)
+var SIGNAL_DAY_MAX = 12;      // 신호로 하는 업데이트는 하루 최대 12번
+function doPost(e) { return handleSignal_(); }
+function doGet(e) { return ContentService.createTextOutput('ok'); }
+
+function kDay_(ms) { return new Date(ms + 9 * 3600000).toISOString().slice(0, 10); }   // 한국 날짜
+function signalCount_(sp, now) {
+  var v = String(sp.getProperty('SIGNAL_DAY') || '').split('|');
+  return v[0] === kDay_(now) ? Number(v[1] || 0) : 0;
+}
+function handleSignal_() {
+  var sp = PropertiesService.getScriptProperties(), now = Date.now();
+  if (signalCount_(sp, now) >= SIGNAL_DAY_MAX) return ContentService.createTextOutput('limit');
+  if (now - Number(sp.getProperty('SIGNAL_LAST') || 0) < SIGNAL_GAP_MS) {
+    sp.setProperty('SIGNAL_PENDING', '1');
+    scheduleCatchUp_(sp, now);
+    return ContentService.createTextOutput('later');
+  }
+  return runSignalUpdate_(sp, now);
+}
+function runSignalUpdate_(sp, now) {
+  // 잠금을 기다리기 전에 먼저 '방금 했음'을 적어서, 한꺼번에 몰린 신호는 바로 돌려보내요
+  sp.setProperty('SIGNAL_LAST', String(now));
+  sp.setProperty('SIGNAL_DAY', kDay_(now) + '|' + (signalCount_(sp, now) + 1));
+  sp.deleteProperty('SIGNAL_PENDING');
+  return runUpdateSafely_();
+}
+// 밀린 업데이트: 2분 뒤 한 번만 도는 예약을 걸어요(이미 걸려 있으면 또 걸지 않아요)
+function scheduleCatchUp_(sp, now) {
+  var at = Number(sp.getProperty('CATCHUP_AT') || 0);
+  if (at && now - at < 10 * 60000) return;
+  try {
+    ScriptApp.newTrigger('signalCatchUp').timeBased().after(SIGNAL_GAP_MS + 10000).create();
+    sp.setProperty('CATCHUP_AT', String(now));
+  } catch (e) { console.error('밀린 업데이트 예약 실패: ' + e); }
+}
+function signalCatchUp() {
+  var sp = PropertiesService.getScriptProperties(), now = Date.now();
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'signalCatchUp') ScriptApp.deleteTrigger(t); });
+  } catch (e) { console.error(e); }
+  sp.deleteProperty('CATCHUP_AT');
+  if (sp.getProperty('SIGNAL_PENDING') && signalCount_(sp, now) < SIGNAL_DAY_MAX) runSignalUpdate_(sp, now);
+}
 
 function runUpdateSafely_() {
   var lock = LockService.getScriptLock();
@@ -910,7 +957,7 @@ function saveMainBase_(obj) {
   for (var i = 0; i < n; i++) sp.setProperty('MAIN_BASE_' + i, txt.slice(i * 8000, (i + 1) * 8000));
   sp.setProperty('MAIN_BASE_N', String(n));
 }
-function syncMain_(p, token, members) {
+function syncMain_(p, token, members, ctx) {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(MAIN_SHEET);
   var rows = sh.getDataRange().getValues();
   if (rows.length < 1) return false;
@@ -930,7 +977,12 @@ function syncMain_(p, token, members) {
   // 사진: 메인 '사진' 칸의 그림을 스크립트가 직접 내려받아 앱에 그림 그대로 저장해요(시트가 주는 그림 주소는 금방 만료돼서)
   //   앱에서 새가족팀이 올린 사진은 그대로 두고, 메인 사진 칸이 비어 있으면 그 사진을 메인에 넣어요
   var c = mainCols_(rows[0]), photoWrites = [];
-  if (c.photo >= 0) {
+  // 사진은 자주 안 바뀌어서 하루에 한 번만 맞춰요(사진 목록 읽기가 읽기 한도를 많이 써요).
+  //   '메인 사진 다시 불러오기'를 눌렀거나, 지난번에 다 못 받았으면 바로 해요
+  var psp = PropertiesService.getScriptProperties();
+  var photoDue = !!psp.getProperty('PHOTO_REFRESH') || !!psp.getProperty('PHOTO_PENDING')
+    || Date.now() - Number(psp.getProperty('PHOTO_SYNC_AT') || 0) > PHOTO_SYNC_GAP_MS;
+  if (c.photo >= 0 && photoDue) {
     var photos = {};
     listDocs_(p, token, 'photos').forEach(function (x) { photos[x.id] = x; });
     var cells = sh.getRange(1, c.photo + 1, rows.length, 1).getValues();
@@ -965,6 +1017,8 @@ function syncMain_(p, token, members) {
       flushPhotos_(p, token, photoWrites, false);                          // 받은 만큼 바로바로 저장
     });
     if (force && !left) sp.deleteProperty('PHOTO_REFRESH');
+    if (left) sp.setProperty('PHOTO_PENDING', '1');
+    else { sp.deleteProperty('PHOTO_PENDING'); sp.setProperty('PHOTO_SYNC_AT', String(Date.now())); }
   }
   for (var i = 0; i < writes.length; i += 400) {
     var res = UrlFetchApp.fetch(docsUrl_(p).replace(/\/documents$/, '/documents:commit'), {
@@ -980,10 +1034,13 @@ function syncMain_(p, token, members) {
   }
   if (plan.retire.length) retireMainRows_(sh, plan.retire);   // 줄을 지우면 아래 줄 번호가 바뀌어서 맨 마지막에
   saveMainBase_(plan.base);
+  // 연락처를 하나도 안 바꿨으면, 방금 읽은 연락처를 뒤에서 그대로 써요
+  if (ctx && !plan.creates.length && !plan.contacts.length) ctx.contacts = contacts;
   return plan.creates.length > 0;
 }
 // 메인 사진 칸의 그림 → { data: 'data:image/...;base64,...' } (너무 크면 { big: true }, 못 받으면 null)
 //   시트가 주는 그림 주소는 크기 줄이기가 안 되고(403) 금방 만료돼요. 원래 크기 그대로 받아요
+var PHOTO_SYNC_GAP_MS = 20 * 3600000;   // 사진 맞추기 간격(20시간)
 var PHOTO_PART = 900000;      // 앱 문서 하나 1MB 제한 안쪽 → 이보다 크면 여러 조각(id__p1, id__p2 …)으로
 var PHOTO_MAX_B64 = 6300000;  // 조각 7개까지(원래 사진 약 4.7MB). 더 크면 주소만
 function fetchPhotoData_(url) {
