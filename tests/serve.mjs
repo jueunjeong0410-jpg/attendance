@@ -1,6 +1,6 @@
 // 테스트 전용 미니 웹서버.
 // 저장소 폴더의 파일을 http://localhost:8765 에서 보여 줍니다.
-// 안전장치: index.html을 보낼 때 Firebase projectId를 비우고 시트 신호 주소를 테스트 서버로 바꿔서
+// 안전장치: 앱 본체(app.js)를 보낼 때 Firebase projectId를 비우고 시트 신호 주소를 테스트 서버로 바꿔서
 // 테스트가 실제 데이터베이스(진짜 교인 정보)에 절대 닿지 않고 '체험 모드'로만 돌게 합니다.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -27,7 +27,7 @@ http.createServer((req, res) => {
     res.writeHead(404); return res.end('not found');
   }
   let body = fs.readFileSync(file);
-  if (file.endsWith('index.html')) {
+  if (file.endsWith('app.js')) {
     body = body.toString('utf8')
       .replace(/projectId:\s*"[^"]*"/, 'projectId: ""')
       // 시트 신호는 진짜 구글 시트 대신 이 테스트 서버로 보내게 바꿔요

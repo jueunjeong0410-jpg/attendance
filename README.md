@@ -40,7 +40,7 @@
 - 페이지 보안 정책(CSP)으로 Firebase·구글 시트 스크립트 말고 다른 곳으로는 데이터를 보낼 수 없어요.
 
 ## 파일
-- `index.html` 앱 전체 · `report.js` 출석 계산(앱의 대조와 시트 분기 통계가 함께 씀) · `firestore.rules` 보안 규칙
+- `index.html` 앱 화면 틀 · `app.js` 앱 본체(보안 때문에 index.html에서 따로 뺐어요: 페이지에 몰래 끼워 넣은 스크립트는 실행되지 않아요) · `report.js` 출석 계산(앱의 대조와 시트 분기 통계가 함께 씀) · `firestore.rules` 보안 규칙
 - `sheets/` 구글 시트 스크립트 · `tests/` 자동 테스트
 
 ## 기술
