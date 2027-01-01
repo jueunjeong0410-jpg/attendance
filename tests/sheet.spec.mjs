@@ -71,12 +71,21 @@ test('시트: 기록이 하나도 없으면 머리글만 있다', () => {
 
 // 웹 앱 신호(doPost): 잠금으로 한 번에 하나씩, 실패해도 잠금은 풀린다
 function webAppCtx(lockOk, updateThrows) {
-  const c = { released: 0, runs: 0 };
+  const c = { released: 0, runs: 0, props: {}, triggers: [], now: Date.parse('2027-01-03T02:00:00Z') };
   c.LockService = { getScriptLock: () => ({ tryLock: () => lockOk, releaseLock: () => { c.released++; } }) };
   c.ContentService = { createTextOutput: t => t };
+  c.PropertiesService = { getScriptProperties: () => ({
+    getProperty: (k) => (k in c.props ? c.props[k] : null),
+    setProperty: (k, v) => { c.props[k] = String(v); },
+    deleteProperty: (k) => { delete c.props[k]; } }) };
+  c.ScriptApp = {
+    newTrigger: (fn) => ({ timeBased: () => ({ after: (ms) => ({ create: () => { c.triggers.push({ fn, ms }); } }) }) }),
+    getProjectTriggers: () => c.triggers.map((t) => ({ getHandlerFunction: () => t.fn, _t: t })),
+    deleteTrigger: (x) => { c.triggers = c.triggers.filter((t) => t !== x._t); } };
   c.console = { error() {} };
   vm.createContext(c);
   vm.runInContext(fs.readFileSync(path.join(here, '..', 'sheets', 'attendance-sheet.gs'), 'utf8'), c);
+  vm.runInContext('Date.now = function () { return __now(); };', Object.assign(c, { __now: () => c.now }));
   c.updateAttendanceSheet = () => { c.runs++; if (updateThrows) throw new Error('x'); };
   return c;
 }
@@ -174,4 +183,30 @@ test('분기 결산: 분기가 끝나는 달 뒤에 "N분기 결산" 두 칸(출
   expect([row('나목원')[q3], row('나목원')[q3 + 1]]).toEqual([1, '50%']);
   expect([row('나목원')[q4], row('나목원')[q4 + 1]]).toEqual([0, '0%']);
   expect(h1.filter(x => /분기 결산/.test(x))).toEqual(['3분기 결산', '4분기 결산']);
+});
+
+/* ---------- 보안: 공개된 시트 신호 주소를 마구 불러도 읽기 한도를 다 쓰지 않게 ---------- */
+test('시트 신호(보안): 2분 안에 또 온 신호는 바로 업데이트하지 않고, 2분 뒤 한 번에 해요(예약은 하나만)', () => {
+  const c = webAppCtx(true, false);
+  expect(c.doPost({})).toBe('ok'); expect(c.runs).toBe(1);
+  for (let i = 0; i < 50; i++) { c.now += 1000; expect(c.doPost({})).toBe('later'); }
+  expect(c.runs).toBe(1);                                   // 50번 불러도 업데이트는 그대로 1번
+  expect(c.triggers.length).toBe(1);                        // 밀린 업데이트 예약은 하나만
+  expect(c.triggers[0].fn).toBe('signalCatchUp');
+  c.now += 120000; c.signalCatchUp();
+  expect(c.runs).toBe(2); expect(c.triggers.length).toBe(0); // 예약은 한 번 돌고 사라져요
+  c.signalCatchUp(); expect(c.runs).toBe(2);                // 밀린 게 없으면 안 돌아요
+});
+test('시트 신호(보안): 신호로 하는 업데이트는 하루 12번까지, 다음 날(한국 시간)엔 다시 돼요', () => {
+  const c = webAppCtx(true, false);
+  for (let i = 0; i < 30; i++) { c.doPost({}); c.now += 121000; }
+  expect(c.runs).toBe(12);
+  expect(c.doPost({})).toBe('limit');
+  c.props.SIGNAL_PENDING = '1'; c.signalCatchUp(); expect(c.runs).toBe(12);   // 예약도 한도를 지켜요
+  c.now = Date.parse('2027-01-03T15:00:01Z');                // 한국 1월 4일 0시 지남
+  expect(c.doPost({})).toBe('ok'); expect(c.runs).toBe(13);
+});
+test('시트 신호(보안): 주소를 그냥 열어 보는 것(GET)은 업데이트를 하지 않아요', () => {
+  const c = webAppCtx(true, false);
+  expect(c.doGet({})).toBe('ok'); expect(c.runs).toBe(0);
 });
